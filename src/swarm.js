@@ -72,6 +72,20 @@ export class IntelligentSwarm {
     this.farbooTarget = new Float32Array(this.count * 3);
     this.farbooTier = new Uint8Array(this.count); // 1..6 step index per particle
     this.agentTarget = new Float32Array(this.count * 3);
+    this.talabTarget = new Float32Array(this.count * 3);
+    this.talabScale = profile.isMobile ? 3.6 : 5.0;
+    this.talabDotNorm = { x: -0.34, y: -0.14 };
+    this.paused = false;
+
+    // Finale state (same particles throughout — zero respawn!)
+    this.finalePhase = 'idle'; // 'idle' | 'connect' | 'form' | 'hold' | 'burst' | 'settle'
+    this.finaleDone = false;
+    this.fourAnchors = [
+      { x: this.cx + 3.3, y: this.cy + 1.7 },
+      { x: this.cx - 3.5, y: this.cy + 1.15 },
+      { x: this.cx + 3.25, y: this.cy - 1.55 },
+      { x: this.cx - 3.35, y: this.cy - 1.9 },
+    ];
 
     // Trail history ring buffer for leading particles
     this.trailTotal = this.trailStride * this.trailEchoes;
@@ -340,6 +354,123 @@ export class IntelligentSwarm {
     this.trailMat.uniforms.uPixelRatio.value = dpr;
   }
 
+  /**
+   * Reuses the EXACT canvas-sampled «طالٮ» particles from src/fonts.js (no second canvas!).
+   */
+  setTalabTarget(positions, srcCount, dotNormalized) {
+    if (!positions || !srcCount) return;
+    if (dotNormalized) {
+      this.talabDotNorm.x = dotNormalized.x;
+      this.talabDotNorm.y = dotNormalized.y;
+    }
+    this.talabScale = this.profile.isMobile ? 3.6 : 5.0;
+    for (let i = 0; i < this.count; i++) {
+      const si = Math.floor((i / this.count) * srcCount) * 3;
+      this.talabTarget[i * 3] = positions[si];
+      this.talabTarget[i * 3 + 1] = positions[si + 1];
+      this.talabTarget[i * 3 + 2] = positions[si + 2] * 0.4;
+    }
+  }
+
+  setPaused(paused) {
+    this.paused = Boolean(paused);
+    if (this.paused) {
+      this.points.visible = false;
+      this.trailPoints.visible = false;
+      this.memLine.visible = false;
+    }
+  }
+
+  setFinaleState(phase, anchors = null, finaleDone = false) {
+    this.finalePhase = phase || 'idle';
+    this.finaleDone = Boolean(finaleDone);
+    if (anchors && anchors.length === 4) {
+      for (let k = 0; k < 4; k++) {
+        this.fourAnchors[k].x = anchors[k].x;
+        this.fourAnchors[k].y = anchors[k].y;
+      }
+    }
+  }
+
+  triggerBurst() {
+    this.triggerRipple(this.cx, this.cy);
+    const reduced = this.profile.reducedMotion;
+    for (let i = 0; i < this.count; i++) {
+      const i3 = i * 3;
+      const dx = this.pos[i3] - this.cx;
+      const dy = this.pos[i3 + 1] - this.cy;
+      const dist = Math.hypot(dx, dy) + 0.05;
+      const nx = dx / dist;
+      const ny = dy / dist;
+      const impulse = reduced ? 2.4 : (9.5 + this.seeds[i] * 7.2);
+      this.vel[i3] += nx * impulse;
+      this.vel[i3 + 1] += ny * impulse;
+      this.vel[i3 + 2] += (this.seeds[i] - 0.5) * (reduced ? 0.5 : 3.2);
+    }
+  }
+
+  /**
+   * Deterministically rebuilds swarm positions from canonical Scene 5 state
+   * upon re-entering Scene 5 from either direction — zero stale burst velocity!
+   */
+  rebuildFromState({ finaleDone, anchors }) {
+    this.finalePhase = 'idle';
+    this.finaleDone = Boolean(finaleDone);
+    this.farbooWeight = 0;
+    this.agentWeight = 0;
+    this.slowFactor = 0;
+    this.fastFactor = 0;
+    this.hesitate = 0;
+    this.stillTime = 0;
+    this.stillFactor = 0;
+    this.pointerActive = false;
+    this.smoothVx = 0;
+    this.smoothVy = 0;
+    this.smoothAx = 0;
+    this.smoothAy = 0;
+    this.ripples[0].age = 9.9;
+    this.ripples[1].age = 9.9;
+    if (anchors && anchors.length === 4) {
+      for (let k = 0; k < 4; k++) {
+        this.fourAnchors[k].x = anchors[k].x;
+        this.fourAnchors[k].y = anchors[k].y;
+      }
+    }
+
+    for (let i = 0; i < this.count; i++) {
+      const i3 = i * 3;
+      if (this.finaleDone) {
+        const a = this.fourAnchors[i % 4];
+        const ang = this.seeds[i] * Math.PI * 2;
+        const r = 0.55 + ((i % 7) / 7) * 0.65;
+        this.pos[i3] = a.x + Math.cos(ang) * r * 1.25;
+        this.pos[i3 + 1] = a.y + Math.sin(ang) * r * 0.72;
+        this.pos[i3 + 2] = (this.seeds[i] - 0.5) * 0.35;
+      } else {
+        this.pos[i3] = this.cx + this.ambientOffset[i3];
+        this.pos[i3 + 1] = this.cy + this.ambientOffset[i3 + 1];
+        this.pos[i3 + 2] = this.ambientOffset[i3 + 2];
+      }
+      this.vel[i3] = 0;
+      this.vel[i3 + 1] = 0;
+      this.vel[i3 + 2] = 0;
+      this.speeds[i] = 0;
+    }
+
+    for (let e = 0; e < this.trailEchoes; e++) {
+      for (let i = 0; i < this.trailStride; i++) {
+        const hIdx = (e * this.trailStride + i) * 3;
+        this._history[hIdx] = this.pos[i * 3];
+        this._history[hIdx + 1] = this.pos[i * 3 + 1];
+        this._history[hIdx + 2] = this.pos[i * 3 + 2];
+      }
+    }
+    this.posAttr.needsUpdate = true;
+    this.speedAttr.needsUpdate = true;
+    this.trailPosAttr.needsUpdate = true;
+    this.trailLifeAttr.needsUpdate = true;
+  }
+
   setPointerWorld(x, y) {
     this.rawPtrX = x;
     this.rawPtrY = y;
@@ -382,10 +513,10 @@ export class IntelligentSwarm {
   }
 
   update(dt, time, opacity, collapse) {
-    const visible = opacity > 0.01 && collapse < 0.99;
+    const visible = !this.paused && opacity > 0.01 && collapse < 0.99;
     this.points.visible = visible;
     this.trailPoints.visible = visible && !this.profile.reducedMotion;
-    this.memLine.visible = visible && this.agentWeight > 0.12 && this.memCount > 3;
+    this.memLine.visible = visible && this.agentWeight > 0.12 && this.memCount > 3 && this.finalePhase === 'idle';
 
     if (!visible) return;
 
@@ -513,12 +644,43 @@ export class IntelligentSwarm {
       const seed = this.seeds[i];
       const isScout = this.roles[i] > 0.5 && this.roles[i] < 1.5;
 
-      // 1. Continuous blended base target across Ambient -> FarBoo -> Personal Agent (NO fade/respawn!)
+      // 1. Continuous blended base target across Ambient / Four-Project Settle / FarBoo / Personal Agent / Finale «طالب»!
       let tx = this.cx + this.ambientOffset[i3];
       let ty = this.cy + this.ambientOffset[i3 + 1];
       let tz = this.ambientOffset[i3 + 2];
 
-      if (this.farbooWeight > 0.005 || this.agentWeight > 0.005) {
+      const fp = this.finalePhase;
+      const inFinale = fp !== 'idle';
+
+      if (fp === 'connect') {
+        // Particles stream from the 4 questions straight inward along their connecting lines!
+        const a = this.fourAnchors[i % 4];
+        const pull = 0.65;
+        tx = a.x + (this.cx - a.x) * pull + (seed - 0.5) * 0.45;
+        ty = a.y + (this.cy - a.y) * pull + (seeded(i, 91) - 0.5) * 0.45;
+        tz = 0.25;
+      } else if (fp === 'form' || fp === 'hold') {
+        // EXACT canvas-sampled «طالٮ» word completed by the #FFB547 dot under «ٮ»!
+        tx = this.cx + this.talabTarget[i3] * this.talabScale;
+        ty = this.cy - 0.08 + this.talabTarget[i3 + 1] * this.talabScale;
+        tz = this.talabTarget[i3 + 2] * this.talabScale * 0.25;
+      } else if (fp === 'burst') {
+        // Hold target gently outward so the radial burst wave shines before settling back
+        const angB = seed * Math.PI * 2;
+        tx = this.cx + Math.cos(angB) * 5.2;
+        ty = this.cy + Math.sin(angB) * 3.1;
+        tz = (seed - 0.5) * 1.4;
+      } else if (fp === 'settle' || (this.finaleDone && !this.hoveredProject && !this.activeProject)) {
+        // Settle cleanly back into living orbital clusters around the 4 projects!
+        const a = this.fourAnchors[i % 4];
+        const ang = seed * Math.PI * 2 + time * 0.42 * (i % 2 === 0 ? 1 : -1);
+        const r = 0.68 + ((i % 9) / 9) * 0.72;
+        tx = a.x + Math.cos(ang) * r * 1.28;
+        ty = a.y + Math.sin(ang) * r * 0.68;
+        tz = (seed - 0.5) * 0.35;
+      }
+
+      if (!inFinale && (this.farbooWeight > 0.005 || this.agentWeight > 0.005)) {
         // FarBoo target: every approach stacks particles one step higher!
         const tier = this.farbooTier[i];
         const unlockedRatio = clamp01(this.farbooGrowthAnim - (tier - 1));
@@ -545,17 +707,7 @@ export class IntelligentSwarm {
         tz = tz * ambW + ftz * this.farbooWeight + atz * this.agentWeight;
       }
 
-      // When constellation «طالب» is revealed, pull swarm softly outward into a calm corona ring
-      if (this.constellationDim > 0.02) {
-        const angC = seed * Math.PI * 2 + time * 0.12;
-        const radC = 4.6 + (i % 3) * 0.55;
-        const ctx = this.cx + Math.cos(angC) * radC * 1.25;
-        const cty = this.cy + Math.sin(angC) * radC * 0.72;
-        tx = tx + (ctx - tx) * this.constellationDim;
-        ty = ty + (cty - ty) * this.constellationDim;
-      }
-
-      // 2. When still >= 1s: settle into orderly concentric rings!
+      // 2. When still >= 1s (and NOT during «طالب» finale): settle into orderly concentric rings!
       //    If hovering FarBoo or Personal Agent, outer ring frames the completed project shape!
       const ringCenterX = (this.farbooWeight > 0.4)
         ? this.farbooAnchor.x
@@ -565,7 +717,7 @@ export class IntelligentSwarm {
         : (this.agentWeight > 0.4 ? this.agentAnchor.y : (this.pointerActive ? this.ptrY : this.cy));
 
       const isOuterFrame = (i % 3 === 2) || (this.farbooWeight < 0.35 && this.agentWeight < 0.35);
-      if (this.stillFactor > 0.01 && isOuterFrame && this.constellationDim < 0.5) {
+      if (!inFinale && !this.finaleDone && this.stillFactor > 0.01 && isOuterFrame) {
         const ox = this.ringOffset[i3];
         const oy = this.ringOffset[i3 + 1];
         const useRev = (i % 3 === 1);
@@ -581,10 +733,15 @@ export class IntelligentSwarm {
         tz = tz + (rtz - tz) * rf;
       }
 
-      // 3. Base damped spring attraction (hesitantly weaker right after a fast burst!)
-      const returnStiff = reduced ? 4.2 : (
+      // 3. Base damped spring attraction (extra crisp during finale «طالب» formation & hold!)
+      let returnStiff = reduced ? 4.2 : (
         (3.4 + this.stillFactor * 14.5 + (this.farbooWeight + this.agentWeight) * 5.2) * (1 - this.hesitate * 0.58)
       );
+      if (fp === 'connect') returnStiff = 6.2;
+      else if (fp === 'form' || fp === 'hold') returnStiff = reduced ? 9.0 : 18.0;
+      else if (fp === 'burst') returnStiff = 1.6;
+      else if (fp === 'settle') returnStiff = 6.8;
+
       vx += (tx - px) * returnStiff * clampedDt;
       vy += (ty - py) * returnStiff * clampedDt;
       vz += (tz - pz) * (returnStiff * 0.85) * clampedDt;
@@ -595,7 +752,7 @@ export class IntelligentSwarm {
       const distC = Math.hypot(dxC, dyC) + 0.001;
       sumCursorDist += distC;
 
-      if (this.pointerActive && !reduced && this.constellationDim < 0.5) {
+      if (this.pointerActive && !reduced && !inFinale) {
         if (this.slowFactor > 0.01 && distC < 6.8) {
           const curStr = this.slowFactor * (1 - this.stillFactor * 0.82) * (0.58 + seed * 0.52);
           const falloff = 1 - smoothstep(1.1, 6.8, distC);
@@ -635,8 +792,8 @@ export class IntelligentSwarm {
         predCount++;
       }
 
-      // 6. Smooth divergence-free curl noise drift (zero jitter!)
-      if (!reduced) {
+      // 6. Smooth divergence-free curl noise drift (zero jitter; silenced during «طالب» hold!)
+      if (!reduced && fp !== 'form' && fp !== 'hold') {
         curl2D(px * 0.8, py * 0.8, time, this._curl);
         const curlAmp = (0.65 + this.hesitate * 1.45) * (1 - this.stillFactor * 0.96);
         vx += this._curl.x * curlAmp * clampedDt;
@@ -730,7 +887,7 @@ export class IntelligentSwarm {
 
     this.mat.uniforms.uTime.value = time;
     this.mat.uniforms.uOpacity.value = effectiveOpacity;
-    this.mat.uniforms.uStillFactor.value = this.stillFactor;
+    this.mat.uniforms.uStillFactor.value = (this.finalePhase === 'form' || this.finalePhase === 'hold') ? Math.max(this.stillFactor, 0.95) : this.stillFactor;
     this.mat.uniforms.uFastFactor.value = this.fastFactor;
     this.mat.uniforms.uAgentWeight.value = this.agentWeight;
     this.mat.uniforms.uRipple0Origin.value.set(this.ripples[0].x, this.ripples[0].y);

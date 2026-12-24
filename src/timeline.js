@@ -59,12 +59,18 @@ export class TitleExperience {
     this.touchHintTl = null;
     this.springTween = null;
 
-    // Scene 5 "Every project is a question" state
+    // Canonical Scene 5 discovery & scroll-safe state object (scrolling NEVER resets this!)
     this.mechanisms = new QuestionMechanisms(this.profile.reducedMotion);
-    this.exploredIds = new Set();
-    this.allExplored = false;
-    this.activeProjectId = null;
+    this.s5State = {
+      openedIds: new Set(),
+      finaleDone: false,
+      finalePhase: 'idle', // 'idle' | 'connect' | 'form' | 'hold' | 'burst' | 'settle'
+      activePanelId: null,
+      inScene: false,
+    };
+    this.s5FinaleTl = null;
     this.panelTween = null;
+    this.s5Trigger = null;
     this.questionButtons = [];
     this.s5LinesEl = [];
     this.s5Dragging = false;
@@ -75,6 +81,12 @@ export class TitleExperience {
     this._s5SwarmWorld = stage.pointWorld.clone();
     this._s5FarbooAnchor = { x: WORLD.s5CenterX + 3.3, y: WORLD.s5CenterY + 1.7 };
     this._s5AgentAnchor = { x: WORLD.s5CenterX + 3.25, y: WORLD.s5CenterY - 1.55 };
+    this._s5FourAnchors = [
+      { x: WORLD.s5CenterX + 3.3, y: WORLD.s5CenterY + 1.7 },
+      { x: WORLD.s5CenterX - 3.5, y: WORLD.s5CenterY + 1.15 },
+      { x: WORLD.s5CenterX + 3.25, y: WORLD.s5CenterY - 1.55 },
+      { x: WORLD.s5CenterX - 3.35, y: WORLD.s5CenterY - 1.9 },
+    ];
     this.s5GrabOffsetPx = { x: 0, y: 0 };
     this.s5DotOverride = { active: false, x: WORLD.s5CenterX, y: WORLD.s5CenterY, z: 0.2 };
     this.s5DotTween = null;
@@ -163,7 +175,7 @@ export class TitleExperience {
 
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 's5-question';
+      btn.className = 's5-question is-unopened';
       btn.dataset.projectId = proj.id;
       btn.setAttribute('aria-label', `${proj.question} — ${proj.titleFa} (${proj.titleEn})`);
       btn.setAttribute('aria-expanded', 'false');
@@ -172,8 +184,8 @@ export class TitleExperience {
 
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (this.stage.state.s5Opacity < 0.32 || this.stage.state.s5Collapse > 0.25) return;
-        if (this.activeProjectId === proj.id) this.closeProjectPanel();
+        if (!this.s5State.inScene || this.stage.state.s5Opacity < 0.32 || this.stage.state.s5Collapse > 0.25) return;
+        if (this.s5State.activePanelId === proj.id) this.closeProjectPanel();
         else this.openQuestion(proj.id, 'click');
       });
 
@@ -196,7 +208,8 @@ export class TitleExperience {
     const handle = this.dom.s5DotHandle;
     if (handle) {
       handle.addEventListener('pointerdown', (e) => {
-        if (this.stage.state.s5Opacity < 0.35 || this.stage.state.s5Collapse > 0.25 || this.activeProjectId) return;
+        if (!this.s5State.inScene || this.s5State.activePanelId || this.s5State.finalePhase !== 'idle') return;
+        if (this.stage.state.s5Opacity < 0.35 || this.stage.state.s5Collapse > 0.25) return;
         if (e.button !== 0 && e.pointerType === 'mouse') return;
         e.preventDefault();
         e.stopPropagation();
@@ -261,21 +274,30 @@ export class TitleExperience {
       handle.addEventListener('pointercancel', releaseS5Dot);
     }
 
+    // Replay finale button («دوباره ببین») wired once!
+    if (this.dom.s5ReplayBtn) {
+      this.dom.s5ReplayBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!this.s5State.inScene || this.s5State.activePanelId || this.s5State.finalePhase !== 'idle') return;
+        this.playFinale(true);
+      });
+    }
+
     this.dom.panelClose.addEventListener('click', () => {
-      const prevId = this.activeProjectId;
+      const prevId = this.s5State.activePanelId;
       this.closeProjectPanel();
       const hit = this.questionButtons.find((b) => b.project.id === prevId);
       if (hit) hit.el.focus();
     });
 
     window.addEventListener('pointerdown', (e) => {
-      if (!this.activeProjectId) return;
-      if (e.target.closest('.project-panel') || e.target.closest('.s5-question')) return;
+      if (!this.s5State.activePanelId) return;
+      if (e.target.closest('.project-panel') || e.target.closest('.s5-question') || e.target.closest('#s5-replay-btn')) return;
       this.closeProjectPanel();
     });
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && this.activeProjectId) {
-        const prevId = this.activeProjectId;
+      if (e.key === 'Escape' && this.s5State.activePanelId) {
+        const prevId = this.s5State.activePanelId;
         this.closeProjectPanel();
         const hit = this.questionButtons.find((b) => b.project.id === prevId);
         if (hit) hit.el.focus();
@@ -308,7 +330,7 @@ export class TitleExperience {
   }
 
   _getS5RestPos(out) {
-    if (this.allExplored && !this.activeProjectId) {
+    if ((this.s5State.finalePhase === 'connect' || this.s5State.finalePhase === 'form' || this.s5State.finalePhase === 'hold') && !this.s5State.activePanelId) {
       return this.stage.getS5ConstellationDotPos(out);
     }
     out.x = WORLD.s5CenterX;
@@ -327,7 +349,7 @@ export class TitleExperience {
       duration: this.profile.reducedMotion ? 0.16 : 0.65,
       ease: this.profile.reducedMotion ? 'power2.out' : 'elastic.out(1, 0.56)',
       onComplete: () => {
-        if (!this.activeProjectId && !this.s5Dragging && !this.allExplored) {
+        if (!this.s5State.activePanelId && !this.s5Dragging && this.s5State.finalePhase === 'idle') {
           this.s5DotOverride.active = false;
         }
       },
@@ -335,18 +357,239 @@ export class TitleExperience {
     this.gsap.to(this.stage.state, { pointScaleCore: 1.05, pointStreak: 0.22, duration: 0.3, ease: 'power2.out' });
   }
 
+  _killS5Tweens() {
+    if (this.s5FinaleTl) { this.s5FinaleTl.kill(); this.s5FinaleTl = null; }
+    if (this.panelTween) { this.panelTween.kill(); this.panelTween = null; }
+    if (this.s5DotTween) { this.s5DotTween.kill(); this.s5DotTween = null; }
+    if (this.s5CamTween) { this.s5CamTween.kill(); this.s5CamTween = null; }
+    if (this.s5ConstTween) { this.s5ConstTween.kill(); this.s5ConstTween = null; }
+    this.gsap.killTweensOf([this.s5DotOverride, this.s5CamLean, this.dom.projectPanel, this.dom.s5Layer]);
+  }
+
+  _computeFourAnchors() {
+    const isMob = this.profile.isMobile;
+    for (let i = 0; i < this.questionButtons.length; i++) {
+      const q = this.questionButtons[i];
+      if (isMob) {
+        this.stage.screenToWorld(
+          window.innerWidth * (0.5 + q.project.mobilePos.x),
+          window.innerHeight * q.project.mobilePos.y,
+          0.2,
+          this._s5WorldTmp
+        );
+        this._s5FourAnchors[i].x = this._s5WorldTmp.x;
+        this._s5FourAnchors[i].y = this._s5WorldTmp.y;
+      } else {
+        this._s5FourAnchors[i].x = WORLD.s5CenterX + q.project.depth.x;
+        this._s5FourAnchors[i].y = WORLD.s5CenterY + q.project.depth.y;
+      }
+    }
+    return this._s5FourAnchors;
+  }
+
+  _syncS5DiscoveryUI() {
+    const opened = this.s5State.openedIds;
+    for (const item of this.questionButtons) {
+      const isOpened = opened.has(item.project.id);
+      const isMe = item.project.id === this.s5State.activePanelId;
+      item.el.setAttribute('aria-expanded', isMe ? 'true' : 'false');
+      item.el.classList.toggle('is-explored', isOpened);
+      item.el.classList.toggle('is-unopened', !isOpened);
+      item.el.classList.toggle('is-active-q', isMe);
+      item.el.classList.toggle('is-receded', Boolean(this.s5State.activePanelId) && !isMe);
+      item.el.classList.toggle('is-constellation-mode', this.s5State.finalePhase === 'connect' || this.s5State.finalePhase === 'form' || this.s5State.finalePhase === 'hold');
+      item.el.classList.remove('is-drop-target');
+    }
+    this._updateS5ProgressPips();
+    if (this.dom.s5ReplayBtn) {
+      this.dom.s5ReplayBtn.hidden = !(this.s5State.finaleDone && this.s5State.finalePhase === 'idle' && !this.s5State.activePanelId);
+    }
+    if (this.dom.s5Hint) {
+      const span = this.dom.s5Hint.querySelector('span');
+      if (span) {
+        if (this.s5State.finalePhase === 'connect' || this.s5State.finalePhase === 'form' || this.s5State.finalePhase === 'hold') {
+          span.textContent = 'هر چهار سوال به نام «طالب» رسید.';
+        } else if (this.s5State.finaleDone) {
+          span.textContent = 'هر چهار سوال دیده شد — هرکدوم رو می‌تونی دوباره باز کنی';
+        } else {
+          span.textContent = 'نقطه طلایی رو روی یکی از سوال‌ها بکش — یا کلیک و Enter بزن';
+        }
+      }
+    }
+  }
+
+  _enterScene5() {
+    if (this.s5State.inScene) return;
+    this.s5State.inScene = true;
+    this._killS5Tweens();
+    this.s5State.activePanelId = null;
+    this.s5State.finalePhase = 'idle';
+    this.s5Dragging = false;
+    this.s5PointerId = null;
+    this.s5HoveredQId = null;
+    this.s5CamLean.x = 0;
+    this.s5CamLean.y = 0;
+    this.s5CamLean.z = 0;
+    this.s5DotOverride.active = false;
+    this.stage.state.s5Constellation = 0;
+
+    // Reset panel inline GSAP props cleanly
+    this.dom.s5Layer.classList.remove('has-panel-open');
+    this.dom.projectPanel.classList.remove('is-open', 'is-side-left', 'is-side-right');
+    this.dom.projectPanel.setAttribute('aria-hidden', 'true');
+    this.gsap.set(this.dom.projectPanel, { clearProps: 'transform,borderRadius,opacity,visibility' });
+    if (this.dom.s5Constellation) this.dom.s5Constellation.classList.remove('is-revealed');
+
+    // Resume Scene 5 swarm & deterministically rebuild from canonical s5State!
+    this.stage.setScene5Paused(false);
+    const anchors = this._computeFourAnchors();
+    if (this.stage.swarm) {
+      this.stage.swarm.rebuildFromState({ finaleDone: this.s5State.finaleDone, anchors });
+    }
+    this.stage.pointWorld.set(WORLD.s5CenterX, WORLD.s5CenterY, 0.25);
+
+    this._syncS5DiscoveryUI();
+    this._syncQuestionOverlays();
+
+    // If all 4 were opened before leaving (while panel was open), run the pending finale cleanly now!
+    if (this.s5State.openedIds.size >= this.projects.length && !this.s5State.finaleDone) {
+      this.playFinale(false);
+    }
+  }
+
+  _leaveScene5() {
+    if (!this.s5State.inScene && !this.s5State.activePanelId && this.s5State.finalePhase === 'idle' && this.stage.scene5Paused) return;
+    const wasInFinale = this.s5State.finalePhase !== 'idle';
+    this.s5State.inScene = false;
+
+    // If visitor scrolled away mid-finale, mark finale done so it won't re-trap on return;
+    // «دوباره ببین» stays ready so they can replay it anytime!
+    if (wasInFinale) {
+      this.s5State.finaleDone = true;
+      this.s5State.finalePhase = 'idle';
+    }
+
+    // Close open panel synchronously with ZERO exit tweens & NO off-screen finale trigger!
+    this.closeProjectPanel({ immediate: true, allowFinale: false });
+    this._killS5Tweens();
+    this.mechanisms.stop();
+
+    if (this.s5Dragging) {
+      this.s5Dragging = false;
+      this.s5PointerId = null;
+      document.body.classList.remove('is-grabbing');
+      if (this.dom.s5DotHandle) this.dom.s5DotHandle.classList.remove('is-dragging');
+    }
+
+    this.s5HoveredQId = null;
+    this.s5CamLean.x = 0;
+    this.s5CamLean.y = 0;
+    this.s5CamLean.z = 0;
+    this.s5DotOverride.active = false;
+    this.stage.state.s5Constellation = 0;
+    if (this.dom.s5Constellation) this.dom.s5Constellation.classList.remove('is-revealed');
+
+    // Clear connector lines & pause Scene 5 swarm/render work completely!
+    for (const l of this.s5LinesEl) l.el.setAttribute('opacity', '0');
+    if (this.s5PanelBridge) this.s5PanelBridge.setAttribute('opacity', '0');
+    if (this.s5DragLine) this.s5DragLine.setAttribute('opacity', '0');
+    this.stage.setScene5Paused(true);
+    if (this.stage.swarm) this.stage.swarm.setFinaleState('idle', null, this.s5State.finaleDone);
+  }
+
+  /**
+   * One-shot finale sequence using the SAME swarm particles (zero respawn!):
+   *   connect -> particles flow into «طالب» -> hold 1.5s -> powerful outward burst -> settle into 4 projects!
+   */
+  playFinale(isReplay = false) {
+    if (!this.s5State.inScene) return;
+    if (!isReplay && this.s5State.finaleDone) return;
+    if (this.s5FinaleTl) this.s5FinaleTl.kill();
+
+    const reduced = this.profile.reducedMotion;
+    const anchors = this._computeFourAnchors();
+    const dotGoal = this.stage.getS5ConstellationDotPos(this._s5WorldTmp);
+    const tl = this.gsap.timeline({
+      onComplete: () => {
+        this.s5State.finalePhase = 'idle';
+        this.s5State.finaleDone = true;
+        this.s5FinaleTl = null;
+        if (this.stage.swarm) this.stage.swarm.setFinaleState('idle', this._computeFourAnchors(), true);
+        this._syncS5DiscoveryUI();
+      },
+    });
+    this.s5FinaleTl = tl;
+
+    // 1. CONNECT: lines draw from all 4 questions; gold dot glides under «ٮ»; particles stream inward
+    tl.call(() => {
+      this.s5State.finalePhase = 'connect';
+      if (this.stage.swarm) this.stage.swarm.setFinaleState('connect', anchors, this.s5State.finaleDone);
+      if (this.dom.s5Constellation) this.dom.s5Constellation.classList.add('is-revealed');
+      this.s5DotOverride.active = true;
+      this._syncS5DiscoveryUI();
+      this.sound.playParticleGather();
+    }, [], 0);
+
+    if (this.s5DotTween) this.s5DotTween.kill();
+    this.s5DotTween = this.gsap.to(this.s5DotOverride, {
+      x: dotGoal.x, y: dotGoal.y, z: dotGoal.z,
+      duration: reduced ? 0.25 : 0.72,
+      ease: this.easeArc,
+    });
+
+    // 2. FORM «طالب»: SAME swarm particles crystallize into canvas-sampled «طالٮ» + #FFB547 dot!
+    tl.call(() => {
+      this.s5State.finalePhase = 'form';
+      if (this.stage.swarm) this.stage.swarm.setFinaleState('form', anchors, this.s5State.finaleDone);
+    }, [], reduced ? 0.25 : 0.52);
+
+    // 3. HOLD exact 1.5s!
+    tl.call(() => {
+      this.s5State.finalePhase = 'hold';
+      if (this.stage.swarm) this.stage.swarm.setFinaleState('hold', anchors, this.s5State.finaleDone);
+    }, [], reduced ? 0.65 : 1.35);
+
+    // 4. BURST outward in ONE powerful wave!
+    tl.call(() => {
+      this.s5State.finalePhase = 'burst';
+      if (this.dom.s5Constellation) this.dom.s5Constellation.classList.remove('is-revealed');
+      if (this.stage.swarm) {
+        this.stage.swarm.setFinaleState('burst', anchors, true);
+        this.stage.swarm.triggerBurst();
+      }
+      this._syncS5DiscoveryUI();
+      this.sound.playDropImpact();
+    }, [], (reduced ? 0.65 : 1.35) + 1.50);
+
+    // 5. SETTLE smoothly back into the four projects + dot returns home!
+    tl.call(() => {
+      this.s5State.finalePhase = 'settle';
+      if (this.stage.swarm) this.stage.swarm.setFinaleState('settle', this._computeFourAnchors(), true);
+      this._springS5DotHome();
+    }, [], (reduced ? 0.65 : 1.35) + 1.50 + 0.85);
+
+    tl.to({}, { duration: 0.9 }, (reduced ? 0.65 : 1.35) + 1.50 + 0.85);
+  }
+
   openQuestion(projectId, trigger = 'click') {
     const q = this.questionButtons.find((item) => item.project.id === projectId);
-    if (!q) return;
+    if (!q || !this.s5State.inScene) return;
     const proj = q.project;
 
-    this.activeProjectId = projectId;
-    this.exploredIds.add(projectId);
-    this.sound.playSphereMorph(true);
-    this._updateS5ProgressPips();
+    // Abort any running finale cleanly if visitor picks a project mid-finale
+    if (this.s5FinaleTl) {
+      this.s5FinaleTl.kill();
+      this.s5FinaleTl = null;
+      this.s5State.finaleDone = true;
+      this.s5State.finalePhase = 'idle';
+      if (this.stage.swarm) this.stage.swarm.setFinaleState('idle', this._computeFourAnchors(), true);
+    }
 
-    // Keep constellation hidden while focused on a single living mechanism
-    if (this.s5ConstTween) this.s5ConstTween.kill();
+    this.s5State.activePanelId = projectId;
+    this.s5State.openedIds.add(projectId);
+    this.sound.playSphereMorph(true);
+
+    // Keep constellation glow off while focused on a single living mechanism
     this.stage.state.s5Constellation = 0;
     if (this.dom.s5Constellation) this.dom.s5Constellation.classList.remove('is-revealed');
 
@@ -385,24 +628,15 @@ export class TitleExperience {
     this.mechanisms.activate(projectId, q.mechEl);
 
     this.dom.s5Layer.classList.add('has-panel-open');
-    for (const item of this.questionButtons) {
-      const isMe = item.project.id === projectId;
-      item.el.setAttribute('aria-expanded', isMe ? 'true' : 'false');
-      item.el.classList.toggle('is-active-q', isMe);
-      item.el.classList.toggle('is-receded', !isMe);
-      item.el.classList.remove('is-constellation-mode');
-      item.el.classList.toggle('is-explored', this.exploredIds.has(item.project.id));
-      item.el.classList.remove('is-drop-target');
-    }
+    this._syncS5DiscoveryUI();
 
-    // Smoothly animate the gold dot right onto the active question's side shoulder (clean dot -> line -> mechanism -> bubble flow!)
+    // Smoothly animate the gold dot right onto the active question's side shoulder
     if (this.s5DotTween) this.s5DotTween.kill();
     this.s5DotOverride.active = true;
     const isLeftBubbleNow = !this.profile.isMobile && proj.depth.bubbleSide === 'left';
     const targetCamX = (!this.profile.reducedMotion && !this.profile.isMobile) ? proj.depth.x * 0.28 : 0;
     const targetCamY = (!this.profile.reducedMotion && !this.profile.isMobile) ? proj.depth.y * 0.24 : 0;
     if (!this.profile.isMobile) {
-      // Compute world anchor directly beside outer edge of the centered mechanism column
       const prevCx = this.stage.camera.position.x, prevCy = this.stage.camera.position.y, prevCz = this.stage.camera.position.z;
       this.stage.camera.position.set(this.s5BaseCam.x + targetCamX, this.s5BaseCam.y + targetCamY, this.s5BaseCam.z + (this.profile.reducedMotion ? 0 : -1.8));
       this.stage.camera.lookAt(this.s5BaseCam.x + targetCamX * 0.55, this.s5BaseCam.y + targetCamY * 0.55, 0);
@@ -469,11 +703,10 @@ export class TitleExperience {
     }
   }
 
-  closeProjectPanel() {
-    if (!this.activeProjectId) return;
-    const prevId = this.activeProjectId;
-    this.activeProjectId = null;
-    this.sound.playSphereMorph(false);
+  closeProjectPanel({ immediate = false, allowFinale = true } = {}) {
+    if (!this.s5State.activePanelId) return;
+    const prevId = this.s5State.activePanelId;
+    this.s5State.activePanelId = null;
     this.mechanisms.stop();
 
     const panel = this.dom.projectPanel;
@@ -484,17 +717,24 @@ export class TitleExperience {
     const endXPercent = isRightBubble ? 50 : -50;
 
     this.dom.s5Layer.classList.remove('has-panel-open');
-    for (const item of this.questionButtons) {
-      item.el.setAttribute('aria-expanded', 'false');
-      item.el.classList.remove('is-active-q', 'is-receded');
-      item.el.classList.toggle('is-explored', this.exploredIds.has(item.project.id));
-    }
-    if (this.exploredIds.size >= this.projects.length) {
-      for (const item of this.questionButtons) item.el.classList.add('is-constellation-mode');
+    this._syncS5DiscoveryUI();
+
+    if (this.panelTween) { this.panelTween.kill(); this.panelTween = null; }
+    if (this.s5CamTween) { this.s5CamTween.kill(); this.s5CamTween = null; }
+    panel.setAttribute('aria-hidden', 'true');
+
+    if (immediate) {
+      this.s5CamLean.x = 0;
+      this.s5CamLean.y = 0;
+      this.s5CamLean.z = 0;
+      panel.classList.remove('is-open', 'is-side-left', 'is-side-right');
+      this.gsap.set(panel, { clearProps: 'transform,borderRadius,opacity,visibility' });
+      return;
     }
 
+    this.sound.playSphereMorph(false);
+
     // Reverse camera lean back to neutral Scene 5 view
-    if (this.s5CamTween) this.s5CamTween.kill();
     this.s5CamTween = this.gsap.to(this.s5CamLean, {
       x: 0, y: 0, z: 0,
       duration: this.profile.reducedMotion ? 0.16 : 0.48,
@@ -503,8 +743,6 @@ export class TitleExperience {
     });
 
     // Reverse liquid bubble collapse
-    panel.setAttribute('aria-hidden', 'true');
-    if (this.panelTween) this.panelTween.kill();
     if (this.profile.reducedMotion) {
       this.panelTween = this.gsap.to(panel, {
         opacity: 0, duration: 0.14,
@@ -518,29 +756,9 @@ export class TitleExperience {
       });
     }
 
-    // Check if ALL 4 questions have now been explored -> connect their lines into «طالب»!
-    if (this.exploredIds.size >= this.projects.length && prevId) {
-      this.allExplored = true;
-      this.s5DotOverride.active = true;
-      const dotGoal = this.stage.getS5ConstellationDotPos(this._s5WorldTmp);
-      if (this.s5DotTween) this.s5DotTween.kill();
-      this.s5DotTween = this.gsap.to(this.s5DotOverride, {
-        x: dotGoal.x, y: dotGoal.y, z: dotGoal.z,
-        duration: this.profile.reducedMotion ? 0.2 : 0.72,
-        ease: this.easeArc,
-      });
-      if (this.s5ConstTween) this.s5ConstTween.kill();
-      this.s5ConstTween = this.gsap.to(this.stage.state, {
-        s5Constellation: 1.0,
-        duration: this.profile.reducedMotion ? 0.2 : 0.95,
-        ease: this.easeSlam,
-      });
-      if (this.dom.s5Constellation) this.dom.s5Constellation.classList.add('is-revealed');
-      if (this.dom.s5Hint) {
-        const span = this.dom.s5Hint.querySelector('span');
-        if (span) span.textContent = 'هر چهار سوال به نام «طالب» رسید.';
-      }
-      this.sound.playParticleGather();
+    // Play the one-shot «طالب» finale ONLY when the 4th panel is closed while inside Scene 5!
+    if (allowFinale && this.s5State.inScene && this.s5State.openedIds.size >= this.projects.length && !this.s5State.finaleDone && prevId) {
+      this.playFinale(false);
     } else {
       this._springS5DotHome();
     }
@@ -548,14 +766,14 @@ export class TitleExperience {
 
   _updateS5ProgressPips() {
     if (!this.dom.s5ProgressDots) return;
-    const count = this.exploredIds.size;
+    const count = this.s5State.openedIds.size;
     this.dom.s5ProgressDots.forEach((pip, idx) => {
       pip.classList.toggle('is-done', idx < count);
     });
   }
 
   _applyS5CameraLean() {
-    if (this.stage.state.scrollDrift < 0.60 || this.stage.state.scrollDrift > 0.85) return;
+    if (!this.s5State.inScene || this.stage.state.scrollDrift < 0.60 || this.stage.state.scrollDrift > 0.85) return;
     const s = this.stage.state;
     s.cameraX = this.s5BaseCam.x + this.s5CamLean.x;
     s.cameraY = this.s5BaseCam.y + this.s5CamLean.y;
@@ -1074,7 +1292,7 @@ export class TitleExperience {
     const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
     window.scrollTo({ top: Math.round(maxScroll * WORLD.s5SkipProgress), behavior: 'instant' });
     this._applyContinuousScroll(WORLD.s5SkipProgress);
-    this._syncQuestionOverlays();
+    this._enterScene5();
     this.setPhase('scene5_projects_skipped');
     window.dispatchEvent(new CustomEvent('talab:skip-to-projects'));
   }
@@ -1098,14 +1316,31 @@ export class TitleExperience {
       this.dom.scrollCue.style.opacity = '0';
     }
 
-    if (this.scrollTrigger) this.scrollTrigger.kill();
+    if (this.scrollTrigger) { this.scrollTrigger.kill(); this.scrollTrigger = null; }
+    if (this.s5Trigger) { this.s5Trigger.kill(); this.s5Trigger = null; }
+
     this.ScrollTrigger.refresh();
+    // Single master camera ScrollTrigger (invalidateOnRefresh recalculates cleanly on resize!)
     this.scrollTrigger = this.ScrollTrigger.create({
       trigger: this.dom.scrollTrack,
       start: 'top top',
       end: 'bottom bottom',
       scrub: 0.65,
+      invalidateOnRefresh: true,
       onUpdate: (self) => this._applyContinuousScroll(self.progress),
+    });
+
+    // Single dedicated Scene 5 lifecycle ScrollTrigger (onEnter / onEnterBack / onLeave / onLeaveBack)
+    const maxScrollPx = () => Math.max(1, this.dom.scrollTrack.offsetHeight - window.innerHeight);
+    this.s5Trigger = this.ScrollTrigger.create({
+      trigger: this.dom.scrollTrack,
+      start: () => `${Math.round(maxScrollPx() * 0.60)} top`,
+      end: () => `${Math.round(maxScrollPx() * 0.85)} top`,
+      invalidateOnRefresh: true,
+      onEnter: () => this._enterScene5(),
+      onEnterBack: () => this._enterScene5(),
+      onLeave: () => this._leaveScene5(),
+      onLeaveBack: () => this._leaveScene5(),
     });
   }
 
@@ -1364,25 +1599,17 @@ export class TitleExperience {
     this.dom.s5Layer.style.opacity = s5Active ? (s5In * (1 - s5Collapse)).toFixed(3) : '0';
 
     if (this.dom.s5DotHandle) {
-      const handleOn = s5Active && !this.activeProjectId;
+      const handleOn = s5Active && !this.s5State.activePanelId && this.s5State.finalePhase === 'idle';
       this.dom.s5DotHandle.classList.toggle('is-active', handleOn);
       this.dom.s5DotHandle.setAttribute('aria-hidden', handleOn ? 'false' : 'true');
     }
 
-    if (!s5Active) {
-      if (this.activeProjectId) this.closeProjectPanel();
-      if (this.s5Dragging) {
-        this.s5Dragging = false;
-        this.s5PointerId = null;
-        document.body.classList.remove('is-grabbing');
-      }
-      if (p < 0.56) {
-        this.stage.state.s5Constellation = 0;
-        if (this.dom.s5Constellation) this.dom.s5Constellation.classList.remove('is-revealed');
-      }
-    } else if (this.allExplored && !this.activeProjectId && this.stage.state.s5Constellation < 0.99 && !this.s5ConstTween) {
-      this.stage.state.s5Constellation = 1.0;
-      if (this.dom.s5Constellation) this.dom.s5Constellation.classList.add('is-revealed');
+    // Never allow stray Scene 5 constellation/state when outside the Scene 5 scroll band
+    if (p < 0.595 || p > 0.855) {
+      this.stage.state.s5Constellation = 0;
+      if (this.s5State.inScene || !this.stage.scene5Paused) this._leaveScene5();
+    } else if (!this.s5State.inScene && s5Active) {
+      this._enterScene5();
     }
 
     const s6Vis = smooth01((p - 0.915) / 0.075);
@@ -1405,21 +1632,23 @@ export class TitleExperience {
 
   _syncQuestionOverlays() {
     const s = this.stage.state;
-    if (s.s5Opacity < 0.05 || s.s5Collapse > 0.82) return;
+    if (!this.s5State.inScene || s.s5Opacity < 0.05 || s.s5Collapse > 0.82) return;
 
     const collapse = s.s5Collapse;
     const isMob = this.profile.isMobile;
-    const activeId = this.activeProjectId;
+    const activeId = this.s5State.activePanelId;
+    const fp = this.s5State.finalePhase;
+    const inConstellationSpread = fp === 'connect' || fp === 'form' || fp === 'hold';
 
-    // Keep dot glued to override during drag / active question / constellation mode
-    if (s.scrollDrift >= 0.62 && s.scrollDrift <= 0.85 && this.s5DotOverride.active) {
+    // Keep dot glued to override during drag / active question / finale formation
+    if (s.scrollDrift >= 0.60 && s.scrollDrift <= 0.85 && this.s5DotOverride.active) {
       this.stage.pointWorld.set(this.s5DotOverride.x, this.s5DotOverride.y, this.s5DotOverride.z);
     }
 
     // Update intelligent particle swarm project context (detect generous approach aura for FarBoo & Personal Agent)
-    if (this.stage.swarm && s.s5Opacity > 0.2 && s.s5Collapse < 0.72) {
+    if (this.stage.swarm && !this.stage.scene5Paused && s.s5Opacity > 0.2 && s.s5Collapse < 0.72) {
       let nearId = null;
-      if (this.s5PtrScreen.active) {
+      if (this.s5PtrScreen.active && fp === 'idle') {
         const pad = isMob ? 48 : 68;
         for (const q of this.questionButtons) {
           const r = q.el.getBoundingClientRect();
@@ -1440,49 +1669,37 @@ export class TitleExperience {
       const fQ = this.questionButtons.find((item) => item.project.id === 'farboo');
       const aQ = this.questionButtons.find((item) => item.project.id === 'personal-agent');
       if (fQ) {
-        if (this.activeProjectId === 'farboo') {
+        if (activeId === 'farboo') {
           this.stage.screenToWorld(fQ.screenX, fQ.screenY, 0.2, this._s5SwarmWorld);
           this._s5FarbooAnchor.x = this._s5SwarmWorld.x;
           this._s5FarbooAnchor.y = this._s5SwarmWorld.y;
         } else {
-          // Offset cleanly below the question text so ascending growth steps frame it like a radiant pedestal!
           this._s5FarbooAnchor.x = fQ.worldPos.x;
           this._s5FarbooAnchor.y = fQ.worldPos.y - (isMob ? 0.9 : 1.18);
         }
       }
       if (aQ) {
-        if (this.activeProjectId === 'personal-agent') {
+        if (activeId === 'personal-agent') {
           this.stage.screenToWorld(aQ.screenX, aQ.screenY, 0.2, this._s5SwarmWorld);
           this._s5AgentAnchor.x = this._s5SwarmWorld.x;
           this._s5AgentAnchor.y = this._s5SwarmWorld.y;
         } else {
-          // Offset cleanly above the question text so the neural triad & prediction ribbon never cross glyphs!
           this._s5AgentAnchor.x = aQ.worldPos.x;
           this._s5AgentAnchor.y = aQ.worldPos.y + (isMob ? 0.9 : 1.25);
         }
       }
       this.stage.swarm.setProjectContext({
         hoveredId: nearId,
-        activeId: this.activeProjectId,
+        activeId,
         farbooAnchor: this._s5FarbooAnchor,
         agentAnchor: this._s5AgentAnchor,
-        constellationMode: this.allExplored && !this.activeProjectId,
+        constellationMode: false,
       });
     }
 
     const dotPx = this.stage.worldToScreen(this.stage.pointWorld, this._s5DotPx);
     if (this.dom.s5DotHandle) {
       this.dom.s5DotHandle.style.transform = `translate3d(${dotPx.x.toFixed(1)}px, ${dotPx.y.toFixed(1)}px, 0)`;
-    }
-
-    // Center anchor for constellation / tether lines
-    const centerAnchor = this._s5AnchorPx;
-    if (this.allExplored && !activeId) {
-      centerAnchor.x = dotPx.x;
-      centerAnchor.y = dotPx.y;
-    } else {
-      centerAnchor.x = dotPx.x;
-      centerAnchor.y = dotPx.y;
     }
 
     // Position the 4 floating questions in 3D depth (desktop) or clean non-overlapping stack (mobile)
@@ -1503,9 +1720,8 @@ export class TitleExperience {
         depthScale = 1.0;
       } else {
         const floatY = this.profile.reducedMotion ? 0 : Math.sin(s.time * 0.85 + i * 1.6) * 0.14;
-        // Give the «طالب» particle constellation wide undisputed breathing room once all 4 are explored!
-        const spreadX = (this.allExplored && !activeId) ? (proj.depth.x >= 0 ? 1.05 : -1.05) : 0;
-        const spreadY = (this.allExplored && !activeId) ? (proj.depth.y >= 0 ? 0.62 : -0.78) : 0;
+        const spreadX = inConstellationSpread ? (proj.depth.x >= 0 ? 1.05 : -1.05) : 0;
+        const spreadY = inConstellationSpread ? (proj.depth.y >= 0 ? 0.62 : -0.78) : 0;
         q.worldPos.set(
           WORLD.s5CenterX + proj.depth.x + spreadX,
           WORLD.s5CenterY + proj.depth.y + spreadY + floatY,
@@ -1514,11 +1730,9 @@ export class TitleExperience {
         const sc = this.stage.worldToScreen(q.worldPos, this._pointPx);
         sx = sc.x;
         sy = sc.y;
-        // True depth scale: closer z>0 feels slightly larger and crisper
-        depthScale = (1.0 + proj.depth.z * 0.085) * ((this.allExplored && !activeId) ? 0.88 : 1.0);
+        depthScale = (1.0 + proj.depth.z * 0.085) * (inConstellationSpread ? 0.88 : 1.0);
       }
 
-      // Gently pull toward center dot as Scene 5 collapses into Scene 6
       if (collapse > 0.01) {
         sx = lerp(sx, dotPx.x, collapse * 0.85);
         sy = lerp(sy, dotPx.y, collapse * 0.85);
@@ -1530,10 +1744,10 @@ export class TitleExperience {
       q.screenY = sy;
       q.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%) scale(${(depthScale * recededScale).toFixed(3)})`;
 
-      // Update live SVG line — stops cleanly at rim of dot & near edge of text/mechanism (zero stabbing!)
+      // Update live SVG line — stops cleanly at rim of dot & near edge of text/mechanism!
       const lineObj = this.s5LinesEl[i];
       if (lineObj) {
-        const isExplored = this.exploredIds.has(proj.id);
+        const isExplored = this.s5State.openedIds.has(proj.id);
         let x1 = dotPx.x, y1 = dotPx.y;
         let x2 = sx, y2 = sy;
         if (isMe) {
@@ -1552,9 +1766,8 @@ export class TitleExperience {
           lineObj.el.setAttribute('stroke', '#F5F7FF');
           lineObj.el.setAttribute('stroke-width', '1.8');
           lineObj.el.setAttribute('opacity', '0.84');
-        } else if ((this.allExplored || isExplored) && !activeId) {
-          if (this.allExplored) {
-            // Connect cleanly from each question to the nearest outer corner of «طالب» (zero slash through glyphs!)
+        } else if ((inConstellationSpread || isExplored) && !activeId) {
+          if (inConstellationSpread) {
             const cx = window.innerWidth * 0.5;
             const cy = window.innerHeight * 0.51;
             const hw = isMob ? Math.min(window.innerWidth * 0.36, 150) : Math.min(window.innerWidth * 0.19, 275);
@@ -1571,9 +1784,9 @@ export class TitleExperience {
             lineObj.el.setAttribute('y1', y1.toFixed(1));
             lineObj.el.setAttribute('x2', x2.toFixed(1));
             lineObj.el.setAttribute('y2', y2.toFixed(1));
-            lineObj.el.setAttribute('stroke', i % 2 === 0 ? '#3D5AFE' : 'rgba(245, 247, 255, 0.72)');
-            lineObj.el.setAttribute('stroke-width', '1.5');
-            lineObj.el.setAttribute('opacity', (0.72 * (1 - collapse)).toFixed(2));
+            lineObj.el.setAttribute('stroke', i % 2 === 0 ? '#3D5AFE' : 'rgba(245, 247, 255, 0.82)');
+            lineObj.el.setAttribute('stroke-width', '1.7');
+            lineObj.el.setAttribute('opacity', (0.86 * (1 - collapse)).toFixed(2));
           } else {
             x1 = window.innerWidth * 0.5;
             y1 = window.innerHeight * 0.5;
@@ -1590,8 +1803,8 @@ export class TitleExperience {
             lineObj.el.setAttribute('x2', x2.toFixed(1));
             lineObj.el.setAttribute('y2', y2.toFixed(1));
             lineObj.el.setAttribute('stroke', '#3D5AFE');
-            lineObj.el.setAttribute('stroke-width', '1.25');
-            lineObj.el.setAttribute('opacity', (0.48 * (1 - collapse)).toFixed(2));
+            lineObj.el.setAttribute('stroke-width', '1.2');
+            lineObj.el.setAttribute('opacity', (0.36 * (1 - collapse)).toFixed(2));
           }
         } else {
           lineObj.el.setAttribute('opacity', '0');

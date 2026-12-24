@@ -138,3 +138,13 @@ SCENE 5 INTELLIGENT PARTICLE SWARM (reuses existing Three.js particle system; le
 - Forces: attraction, repulsion, swirl, damping, and divergence-free curl noise blended smoothly with zero jitter.
 - GPU shader rendering for curl micro-drift, ripples, rings, color/energy shifts, soft glow halo, and trail fading; strictly `#000000`, `#F5F7FF`, `#3D5AFE` (zero `#FFB547` outside the hero dot).
 - Capped counts (lighter on mobile), 60fps target, reduced motion respected.
+
+---
+
+SCENE 5 DISCOVERY FLOW & BULLETPROOF SCROLL
+
+- Four unopened questions gently pulse; a 4-dot counter fills as each opens; opened projects keep a subtle glow and can be reopened anytime.
+- After the 4th project is opened AND its panel is closed: lines connect all four, the SAME swarm particles flow along them into «طالب», hold `1.5s`, burst outward in one powerful wave, and settle back into the four projects (zero respawn).
+- Finale plays once automatically; a small «دوباره ببین» button replays it.
+- Single canonical state object (`openedIds`, `finaleDone`, `finalePhase`, `activePanelId`, `inScene`) — scrolling never resets it.
+- Single dedicated Scene 5 `ScrollTrigger` (`invalidateOnRefresh: true`, `onEnter`, `onEnterBack`, `onLeave`, `onLeaveBack`). On leave: close panels synchronously, kill running Scene 5 tweens, pause Scene 5 swarm/render activity. On re-enter from either direction: rebuild positions deterministically from state.

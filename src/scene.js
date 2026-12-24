@@ -233,8 +233,10 @@ export class PortfolioStage {
     this.scene.add(this.gridLines);
 
     // 4. Scene 5 intelligent living particle swarm (reuses exact sRGB palette & ShaderMaterial;
-    //    ONE continuous swarm for FarBoo, Personal Agent, and ambient reactivity).
+    //    ONE continuous swarm for FarBoo, Personal Agent, ambient reactivity, AND «طالب» finale).
     this.swarm = new IntelligentSwarm(this.scene, this.profile, this.pixelRatio);
+    this.scene5Paused = true;
+    this.swarm.setPaused(true);
 
     // 5. Shockwave plane
     this.shockMat = new THREE.ShaderMaterial({
@@ -367,6 +369,14 @@ export class PortfolioStage {
 
     this._updateWordLayout();
     this._applyQualityTier();
+    if (this.swarm) {
+      this.swarm.setTalabTarget(data.positions, data.count, data.dotNormalized);
+    }
+  }
+
+  setScene5Paused(paused) {
+    this.scene5Paused = paused;
+    if (this.swarm) this.swarm.setPaused(paused);
   }
 
   _applyQualityTier() {
@@ -394,7 +404,10 @@ export class PortfolioStage {
     this.dustMat.uniforms.uPixelRatio.value = this.pixelRatio;
     this.trailMat.uniforms.uPixelRatio.value = this.pixelRatio;
     if (this.wordMat) this.wordMat.uniforms.uPixelRatio.value = this.pixelRatio;
-    if (this.swarm) this.swarm.setPixelRatio(this.pixelRatio);
+    if (this.swarm) {
+      this.swarm.setPixelRatio(this.pixelRatio);
+      this.swarm.talabScale = this.profile.isMobile ? 3.6 : 5.0;
+    }
   }
 
   _updateWordLayout() {
@@ -627,7 +640,7 @@ export class PortfolioStage {
       }
     }
 
-    if (this.swarm) {
+    if (this.swarm && !this.scene5Paused) {
       this.swarm.update(dt, this.state.time, this.state.s5Opacity, this.state.s5Collapse);
     }
 
