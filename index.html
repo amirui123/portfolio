@@ -4,22 +4,23 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#000000" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23000'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23FFB547'/%3E%3C/svg%3E" />
   <title>طالب | امیرعلی</title>
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Alexandria:wght@400;500;600;700;800&family=Vazirmatn:wght@300;400;500;600;700&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Alexandria:wght@500;700&family=Vazirmatn:wght@400;500&display=swap"
     rel="stylesheet"
   />
 
   <link rel="stylesheet" href="./styles.css" />
 
+  <!-- Minimal pinned CDN imports: ZERO post-processing addon modules -->
   <script type="importmap">
     {
       "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.174.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/"
+        "three": "https://cdn.jsdelivr.net/npm/three@0.174.0/build/three.module.js"
       }
     }
   </script>
@@ -28,7 +29,7 @@
   <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/CustomEase.min.js" defer></script>
 </head>
 <body class="is-loading is-scroll-locked">
-  <!-- WebGL Canvas Stage -->
+  <!-- Single-pass WebGL stage -->
   <canvas id="stage" aria-hidden="true"></canvas>
 
   <!-- Minimal top HUD (Skip & Sound Toggle) -->
@@ -62,43 +63,85 @@
   <!-- Film Title Sequence Overlays (Scenes 1 & 2) -->
   <main id="experience" class="stage-overlay">
     <section id="scene-intro" class="scene-layer" aria-live="polite">
-      <h1 class="title-line" id="line-greeting">
-        <span class="title-mask"><span class="title-text">سلام، چطوری؟</span></span>
+      <!-- Shot 1: Matte-black curtain halves sliced open by a thin electric-blue line -->
+      <div id="slice-top" class="slice-curtain slice-top" aria-hidden="true"></div>
+      <div id="slice-bottom" class="slice-curtain slice-bottom" aria-hidden="true"></div>
+      <div id="blue-slice" class="blue-slice" aria-hidden="true"></div>
+
+      <!-- Shot 2: «سلام» slams from right; «چطوری؟» drops, bounces, knocks «سلام»; both whip left -->
+      <h1 class="shot2-stage" id="shot2-stage">
+        <span class="k-word k-salam" id="word-salam">سلام</span>
+        <span class="k-word k-chetori" id="word-chetori">چطوری؟</span>
       </h1>
 
-      <p class="title-line" id="line-name">
-        <span class="title-mask"><span class="title-text">من امیرعلی‌ام.</span></span>
+      <!-- Shot 3: «من» rises from floor mask; «امیرعلی‌ام» rushes from Z-depth w/ 3 hollow outline trails -->
+      <p class="shot3-stage" id="shot3-stage">
+        <span class="k-mask-floor">
+          <span class="k-word k-man" id="word-man">من</span>
+        </span>
+        <span class="k-depth-stack" id="amirali-stack">
+          <span class="k-outline k-outline-3" aria-hidden="true">امیرعلی‌ام</span>
+          <span class="k-outline k-outline-2" aria-hidden="true">امیرعلی‌ام</span>
+          <span class="k-outline k-outline-1" aria-hidden="true">امیرعلی‌ام</span>
+          <span class="k-word k-amirali" id="word-amirali">امیرعلی‌ام</span>
+        </span>
       </p>
 
-      <p class="subtitle-line" id="line-alias">
-        <span class="title-mask"><span class="title-text">ولی صدام می‌کنن…</span></span>
+      <!-- Shot 4: Split screen — «ولی صدام» from top, «می‌کنن…» from bottom -> collide & shatter into «طالٮ» -->
+      <p class="shot4-stage" id="shot4-stage">
+        <span class="k-word k-vali" id="word-vali">ولی صدام</span>
+        <span class="k-word k-mikonan" id="word-mikonan">می‌کنن…</span>
       </p>
+
+      <!-- Shot 5 Drop Payoff: Giant «طالب» punch + opposing repeated «طالب» marquee lines behind it -->
+      <div id="drop-kinetic" class="drop-kinetic" aria-hidden="true">
+        <div class="marquee-bg">
+          <div class="marquee-row marquee-r1" id="marquee-r1">طالب &nbsp; طالب &nbsp; طالب &nbsp; طالب &nbsp; طالب &nbsp; طالب &nbsp; طالب &nbsp; طالب &nbsp; طالب &nbsp; طالب</div>
+          <div class="marquee-row marquee-r2" id="marquee-r2">طالب &nbsp; طالب &nbsp; طالب &nbsp; طالب &nbsp; طالب &nbsp; طالب &nbsp; طالب &nbsp; طالب &nbsp; طالب &nbsp; طالب</div>
+          <div class="marquee-row marquee-r3" id="marquee-r3">طالب &nbsp; طالب &nbsp; طالب &nbsp; طالب &nbsp; طالب &nbsp; طالب &nbsp; طالب &nbsp; طالب &nbsp; طالب &nbsp; طالب</div>
+        </div>
+        <div class="giant-talab" id="giant-talab">طال&#x066E;</div>
+      </div>
+
+      <!-- Single crisp high-contrast impact frame wash (fires ONCE, no repeated strobing) -->
+      <div id="impact-flash" class="impact-flash" aria-hidden="true"></div>
 
       <!-- Accessible label for the particle-formed dotless/complete name -->
       <span class="sr-only" id="name-sr-status">طالٮ — منتظر قرار گرفتن نقطه</span>
 
-      <!-- Drag target indicator ring (cold white hairline, never #FFB547) -->
+      <!-- Missing dot target ring (glows crisply under «ٮ» in cold white + electric blue) -->
       <div id="dot-slot-ring" class="dot-slot-ring" aria-hidden="true">
         <span class="dot-slot-inner"></span>
       </div>
 
-      <!-- Subtle drag tether / direction cue -->
+      <!-- Dashed path + idle ghost trail HINT SVG -->
       <svg id="drag-guide" class="drag-guide" aria-hidden="true">
-        <path id="drag-guide-path" fill="none" stroke="rgba(245, 247, 255, 0.22)" stroke-width="1" stroke-dasharray="3 6" stroke-linecap="round" />
+        <path id="drag-guide-path" class="drag-guide-path" fill="none" stroke="rgba(245, 247, 255, 0.56)" stroke-width="1.5" stroke-dasharray="5 7" stroke-linecap="round" />
+        <path id="ghost-hint-trail" class="ghost-hint-trail" fill="none" stroke="rgba(245, 247, 255, 0.85)" stroke-width="2.2" stroke-linecap="round" />
+        <circle id="ghost-hint-bead" class="ghost-hint-bead" r="5" fill="#F5F7FF" opacity="0" />
       </svg>
 
-      <!-- Interactive drag prompt -->
-      <div id="drag-prompt" class="drag-prompt" role="status" aria-live="polite">
-        <span class="drag-prompt-text">نقطه‌ام رو بذار سر جاش</span>
+      <!-- Touch-screen animated finger hint icon (replaces cursor hint on coarse/touch screens!) -->
+      <div id="touch-finger-hint" class="touch-finger-hint" aria-hidden="true">
+        <svg viewBox="0 0 36 42" width="32" height="38">
+          <path d="M16 4c-2.2 0-4 1.8-4 4v14l-3.4-2.8a3.2 3.2 0 0 0-4.4.4 3.1 3.1 0 0 0 .3 4.3l10.2 10.6C16.2 36.1 18.4 37 20.6 37H26c4.4 0 8-3.6 8-8V18.5c0-2.1-1.7-3.8-3.8-3.8-.7 0-1.4.2-2 .6-.4-1.8-2-3.1-3.9-3.1-.8 0-1.6.3-2.3.8-.6-1.4-2-2.4-3.6-2.4-.5 0-1 .1-1.4.2V8c0-2.2-1.8-4-4-4z" fill="rgba(245,247,255,0.16)" stroke="#F5F7FF" stroke-width="1.7" stroke-linejoin="round" />
+        </svg>
       </div>
 
-      <!-- Accessible drag & keyboard control positioned over the hero point -->
+      <!-- Interactive drag prompt (updated exact text!) -->
+      <div id="drag-prompt" class="drag-prompt" role="status" aria-live="polite">
+        <span class="drag-prompt-text">نقطه رو بگیر و بذار اینجا</span>
+      </div>
+
+      <!-- Pointer-captured drag & keyboard handle (generous 128x128px = 64px hit radius) -->
       <button
         id="point-handle"
         class="point-handle"
         type="button"
-        aria-label="نقطه نور — برای تکمیل نام طالب، آن را بکشید یا اینتر بزنید"
+        aria-label="نقطه نور — نقطه رو بگیر و بذار اینجا یا اینتر یا اسپیس بزنید"
         disabled
+        aria-hidden="true"
+        tabindex="-1"
       ></button>
 
       <!-- Subtle post-drop cue indicating scroll is unlocked -->
@@ -108,19 +151,86 @@
       </div>
     </section>
 
-    <!-- Scroll spacer unlocked only after drop (reserved for future Scenes 3–6) -->
+    <!-- Scene 3 & 4 continuous-camera overlays (driven strictly by scrollProgress) -->
+    <section id="scene-3-4" class="scene-layer scene-journey" aria-hidden="true">
+      <!-- Scene 3 Persian labels (whole intact phrases, driven by ScrollTrigger) -->
+      <div id="s3-labels" class="s3-labels">
+        <p class="s3-label" data-shape="ai">هوش مصنوعی</p>
+        <p class="s3-label" data-shape="code">برنامه‌نویسی</p>
+        <p class="s3-label" data-shape="invent">اختراع</p>
+      </div>
+
+      <!-- Scene 4: 9 intact Persian words snapping from loose depth into an open hairline grid -->
+      <div id="s4-grid-stage" class="s4-grid-stage" role="group" aria-label="هیچ چیزی رو قبول ندارم، مگر اینکه درست باشه.">
+        <div id="s4-grid-rules" class="s4-grid-rules" aria-hidden="true"></div>
+        <div id="s4-words" class="s4-words">
+          <span class="s4-word" data-idx="0">هیچ</span>
+          <span class="s4-word" data-idx="1">چیزی</span>
+          <span class="s4-word" data-idx="2">رو</span>
+          <span class="s4-word" data-idx="3">قبول</span>
+          <span class="s4-word" data-idx="4">ندارم،</span>
+          <span class="s4-word" data-idx="5">مگر</span>
+          <span class="s4-word" data-idx="6">اینکه</span>
+          <span class="s4-word" data-idx="7">درست</span>
+          <span class="s4-word" data-idx="8">باشه.</span>
+        </div>
+      </div>
+
+      <!-- Scene 5: Orbiting glass sphere interactive hits & captions (populated by main.js from PROJECTS config) -->
+      <div id="s5-layer" class="s5-layer" aria-label="پروژه‌ها" aria-hidden="true">
+        <div id="s5-planets" class="s5-planets"></div>
+
+        <!-- Single liquid-morph panel born directly from the active sphere (NO card grids!) -->
+        <div id="project-panel" class="project-panel" role="dialog" aria-modal="false" aria-hidden="true">
+          <button id="panel-close" class="panel-close" type="button" aria-label="بستن پنل پروژه">×</button>
+          <div class="panel-head">
+            <h2 id="panel-title-fa" class="panel-title-fa"></h2>
+            <span id="panel-title-en" class="panel-title-en" dir="ltr"></span>
+          </div>
+          <p id="panel-desc" class="panel-desc"></p>
+          <dl id="panel-meta" class="panel-meta"></dl>
+          <a
+            id="panel-link"
+            class="panel-link"
+            href=""
+            target="_blank"
+            rel="noopener noreferrer"
+            hidden
+          >
+            <span>مشاهده پروژه</span>
+            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+              <path d="M12.5 3.5l-9 9M6.5 3.5h6v6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </a>
+        </div>
+      </div>
+
+      <!-- Scene 6: Collapse into dot -> CTA + strictly GitHub only -->
+      <div id="s6-layer" class="s6-layer" aria-hidden="true">
+        <h2 class="s6-title">بیا یه چیزی بسازیم</h2>
+        <div class="s6-links">
+          <a
+            id="contact-github"
+            class="s6-link"
+            href="https://github.com/amirui123"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="گیت‌هاب امیرعلی"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path fill="currentColor" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2z" />
+            </svg>
+            <span dir="ltr">GitHub</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Scroll spacer unlocked only after drop (continuous Scenes 3 -> 4 -> 5 -> 6) -->
     <div id="scroll-track" class="scroll-track" aria-hidden="true"></div>
   </main>
 
-  <!-- Subtle precision cursor ring when hero point is seated or hovering controls -->
-  <div id="cursor-echo" class="cursor-echo" aria-hidden="true"></div>
-
-  <!-- Reduced-motion / WebGL fallback layer -->
-  <div id="fallback-word" class="fallback-word" aria-hidden="true">
-    <span class="fallback-glyphs" id="fallback-glyphs">طال&#x066E;</span>
-  </div>
-
-  <!-- Phase-aware app status for screen readers -->
+  <!-- Screen-reader status -->
   <p class="sr-only" id="loader-status">در حال بارگذاری…</p>
 
   <script type="module" src="./src/main.js"></script>

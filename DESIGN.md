@@ -64,3 +64,40 @@ Completely static files with no build step, relative paths, and pinned library v
 
 8. COLOUR FLOOD
 #FFB547 stays strictly on the point only. Colour flood uses electric blue #3D5AFE and cold white #F5F7FF.
+
+---
+
+PHASE 1 REVISION OVERRIDES (supersedes conflicting rules above)
+
+DRAG (most important)
+- Remove the auto-placement completely. The dot moves ONLY when the visitor drags it. (Overrides the old "after 3s idle it goes by itself" rule.)
+- Use Pointer Events with setPointerCapture (mouse and touch), touch-action: none, and a generous 64px hit area. No snapping until released near the target.
+- Released elsewhere: it springs back and waits.
+- After 3s idle, only HINT: a ghost trail shows the path. Enter/Space places it for keyboard users. Skip stays.
+
+FEEL (pro motion-graphics reel)
+- Kinetic typography that hits on a beat, speed ramps (slow, then very fast), match cuts where one shape becomes the next, whip-pan with motion blur, anticipation and overshoot, one impact frame on drop (no repeated flashing).
+- One focal point at a time. Contrast calm moments with explosive ones.
+
+LIGHT AND FAST
+- Measure FPS and load size first, then optimise: fewer particles, pixel ratio max 1.5, one cheap glow instead of heavy post-processing, no per-frame allocations, pause when the tab is hidden, auto-lower quality on slow devices.
+- Target: 60fps on integrated graphics.
+
+---
+
+PHASE 1 MOTION UPGRADE & CURSOR OVERRIDES (supersedes conflicting rules above)
+
+OPENING KINETIC SEQUENCE (total under 7s before drag; DOM text + GSAP transforms/masks; Three.js for dot & particles)
+1. Point ignites; a thin electric-blue (#3D5AFE) line shoots from it and slices the black screen open.
+2. «سلام» slams in huge from the right; «چطوری؟» drops from above, bounces, and knocks «سلام» slightly. Both whip out to the left with motion blur.
+3. «من» rises from the floor through a mask; «امیرعلی‌ام» rushes from deep behind the camera and stops sharp. Outline copies trail it, then collapse into it.
+4. The screen splits: «ولی صدام» enters from the top, «می‌کنن…» from the bottom. They collide, shatter into particles, and the particles form «طالٮ» (U+066E).
+5. Camera settles, everything goes calm, visitor drags the dot (prompt: «نقطه رو بگیر و بذار اینجا»).
+   - On drop: 120ms impact frame, giant «طالب» punches forward, small repeated «طالب» lines race in opposite directions behind it.
+- Rules: every transition motivated by the previous one (match cut, push or collision), never a plain fade. Move whole words only. Vary direction, scale, speed and weight. Hold each line long enough to read. Total under 7s before the drag.
+
+CURSOR (overrides "the point is the cursor")
+- Visible from the very first frame. NEVER use `cursor: none`.
+- Clear custom cursor: white arrow with an electric-blue ring, clearly different from the gold dot, above all layers including the intro.
+- At drag moment: cursor becomes `grab` near the dot and `grabbing` while dragging; dot pulses, empty target under «ٮ» glows as a ring, dashed path connects them with «نقطه رو بگیر و بذار اینجا».
+- On touch screens: show a finger hint instead of a cursor.

@@ -6,9 +6,9 @@ import { TEXT } from './config.js';
 export async function waitForFonts() {
   const required = [
     '700 120px "Alexandria"',
-    '600 72px "Alexandria"',
     '500 36px "Alexandria"',
     '400 20px "Vazirmatn"',
+    '500 20px "Vazirmatn"',
   ];
 
   const loadPromise = Promise.allSettled(

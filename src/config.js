@@ -1,42 +1,101 @@
-// Shared configuration & design tokens sourced strictly from DESIGN.md
+// Shared configuration & design tokens sourced strictly from DESIGN.md + Confirmed Decisions + Revision Overrides
 
 export const COLORS = {
   bg: '#000000',
   white: '#F5F7FF',
   blue: '#3D5AFE',
-  point: '#FFB547', // Strictly on the point only
+  point: '#FFB547', // Strictly on the point / Scene 5 sun only
 };
 
 export const TEXT = {
   greeting: 'سلام، چطوری؟',
   nameIntro: 'من امیرعلی‌ام.',
   aliasIntro: 'ولی صدام می‌کنن…',
-  dragPrompt: 'نقطه‌ام رو بذار سر جاش',
+  dragPrompt: 'نقطه رو بگیر و بذار اینجا',
   dotlessName: '\u0637\u0627\u0644\u066E', // طالٮ (dotless U+066E)
   fullName: '\u0637\u0627\u0644\u0628',    // طالب
+  scene3Labels: ['هوش مصنوعی', 'برنامه‌نویسی', 'اختراع'],
+  scene4Words: ['هیچ', 'چیزی', 'رو', 'قبول', 'ندارم،', 'مگر', 'اینکه', 'درست', 'باشه.'],
+  scene6Title: 'بیا یه چیزی بسازیم',
 };
 
-// Exact scene timings from DESIGN.md (in seconds)
+// Strictly confirmed project data ONLY — NO invented facts, NO unspecified fields!
+// (Persian titles can be edited right here if AmirAli prefers alternate wording.)
+export const PROJECTS = [
+  {
+    id: 'farboo',
+    titleFa: 'فاربو',
+    titleEn: 'FarBoo',
+    description: 'مسیر رشد شخصی من، در قالب یک سایت',
+    status: 'در حال توسعه',
+    hosting: 'GitHub Pages',
+    link: 'https://amirui123.github.io/jjli/',
+    motif: 'growth',
+    orbit: { rx: 3.1, rz: 1.9, yAmp: 0.42, speed: 0.34, phase: 0.35, radius: 0.56 },
+  },
+  {
+    id: 'dynamic-island',
+    titleFa: 'جزیره پویای ویندوز',
+    titleEn: 'Windows Dynamic Island',
+    description: 'نوار هوشمند بالای صفحه برای ویندوز: ساعت، موزیک، اعلان و اسکرین‌شات',
+    status: 'در حال طراحی و توسعه',
+    motif: 'island',
+    orbit: { rx: 4.35, rz: 2.55, yAmp: 0.65, speed: -0.25, phase: 1.92, radius: 0.60 },
+  },
+  {
+    id: 'personal-agent',
+    titleFa: 'دستیار شخصی',
+    titleEn: 'Personal Agent',
+    description: 'دستیار شخصی‌ای که قرار است از من یاد بگیرد',
+    tools: 'Hermes Desktop، Groq، Gemini',
+    status: 'در حال توسعه',
+    motif: 'agent',
+    orbit: { rx: 5.55, rz: 3.25, yAmp: -0.58, speed: 0.21, phase: 3.45, radius: 0.58 },
+  },
+  {
+    id: 'learning-ai',
+    titleFa: 'هوش مصنوعی یادگیرنده',
+    titleEn: 'Learning AI',
+    description: 'یک هوش مصنوعی یادگیرنده با رابط کاربری خودش',
+    status: 'در حال توسعه',
+    motif: 'neural',
+    orbit: { rx: 6.7, rz: 3.9, yAmp: 0.72, speed: -0.17, phase: 5.0, radius: 0.56 },
+  },
+];
+
+// Strictly GitHub only per Confirmed Decision #2
+export const CONTACT = {
+  githubUrl: 'https://github.com/amirui123',
+  githubLabel: 'GitHub',
+};
+
 export const TIMING = {
   igniteStart: 0.0,
-  igniteEnd: 0.8,
-  greetingStart: 0.8,
-  greetingEnd: 2.0,
-  nameStart: 2.0,
-  nameEnd: 3.2,
-  aliasStart: 3.2,
-  aliasEnd: 4.5,
-  idleAutoDrop: 3.0,   // 3s idle -> auto travel into slot
-  freezeMs: 120,       // Exact 120ms freeze on drop
+  sliceStart: 0.28,
+  greetingStart: 0.85,
+  nameStart: 2.52,
+  aliasStart: 4.24,
+  collideAt: 5.14,
+  dragReadyAt: 6.45,  // Comfortably under 7.0s before drag!
+  idleHintDelay: 3.0, // Ghost trail HINT only (never auto-moves dot!)
+  freezeMs: 120,      // Single crisp 120ms impact frame freeze on drop
 };
 
 export const INTERACTION = {
-  magneticRadiusDesktop: 175,
-  magneticRadiusMobile: 135,
-  snapRadiusDesktop: 88,
-  snapRadiusMobile: 82,
-  grabRadiusDesktop: 76,
-  grabRadiusMobile: 96,
+  hitRadius: 64,
+  snapRadiusDesktop: 96,
+  snapRadiusMobile: 88,
+  armRadiusDesktop: 125,
+  armRadiusMobile: 112,
+};
+
+// Continuous 3D world layout (Scenes 2 -> 3 -> 4 -> 5 -> 6)
+export const WORLD = {
+  s3CenterX: 10.2,    // Scene 3: right of «طالب»
+  s4CenterY: -10.4,   // Scene 4: straight below Scene 3
+  s5CenterX: -12.5,   // Scene 5: pan left & pull far out!
+  s5CenterY: -10.4,
+  s5SkipProgress: 0.72, // Skip jumps straight to Scene 5 solar system
 };
 
 export function detectDeviceProfile() {
@@ -52,9 +111,9 @@ export function detectDeviceProfile() {
     isLowPower,
     reducedMotion,
     dprCap: isMobile ? 1.25 : 1.5,
-    bloomScale: isLowPower ? 0.5 : 0.75,
-    wordParticles: isMobile ? 2200 : isLowPower ? 3600 : 5400,
-    dustParticles: isMobile ? 280 : isLowPower ? 520 : 860,
-    trailLength: isMobile ? 28 : 44,
+    wordParticles: isMobile ? 1150 : isLowPower ? 1650 : 2200,
+    dustParticles: isMobile ? 100 : isLowPower ? 160 : 240,
+    sphereParticles: isMobile ? 64 : 112,
+    trailLength: isMobile ? 24 : 34,
   };
 }

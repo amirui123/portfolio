@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Design tokens — strictly matching DESIGN.md
+   Design tokens — strictly matching DESIGN.md (+ Phase 1 revision overrides)
    Palette: pure black, cold white #F5F7FF, electric blue #3D5AFE,
    warm #FFB547 strictly on the point only.
    ========================================================================== */
@@ -12,7 +12,7 @@
   --font-body: 'Vazirmatn', system-ui, sans-serif;
   --safe-top: max(22px, env(safe-area-inset-top));
   --safe-side: max(24px, env(safe-area-inset-left));
-  --safe-bottom: max(24px, env(safe-area-inset-bottom));
+  --safe-bottom: max(36px, env(safe-area-inset-bottom) + 18px);
 }
 
 *,
@@ -37,6 +37,30 @@ body {
   overscroll-behavior: none;
   user-select: none;
   -webkit-user-select: none;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(245, 247, 255, 0.24) #000000;
+}
+
+/* Minimal dark cinema scrollbar — replaces glaring default OS scrollbar */
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  width: 5px;
+}
+
+html::-webkit-scrollbar-track,
+body::-webkit-scrollbar-track {
+  background: #000000;
+}
+
+html::-webkit-scrollbar-thumb,
+body::-webkit-scrollbar-thumb {
+  background: rgba(245, 247, 255, 0.24);
+  border-radius: 99px;
+}
+
+html::-webkit-scrollbar-thumb:hover,
+body::-webkit-scrollbar-thumb:hover {
+  background: rgba(61, 90, 254, 0.72);
 }
 
 /* Scroll locked strictly until the dot drops */
@@ -47,13 +71,20 @@ html.is-scroll-locked {
   touch-action: none;
 }
 
-/* Hide default OS cursor on fine pointers while point leads */
-@media (hover: hover) and (pointer: fine) {
-  body.has-custom-cursor,
-  body.has-custom-cursor button,
-  body.has-custom-cursor a {
-    cursor: none;
-  }
+/* Custom visible cursor from frame 1: white arrow + electric-blue ring (NEVER cursor: none!) */
+html,
+body {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36' viewBox='0 0 36 36'%3E%3Ccircle cx='17' cy='17' r='11.5' fill='rgba(61,90,254,0.12)' stroke='%233D5AFE' stroke-width='2'/%3E%3Cpath d='M9 6l15 9-6.6 2-3.1 6.8z' fill='%23F5F7FF' stroke='%23000000' stroke-width='1.3' stroke-linejoin='round'/%3E%3C/svg%3E") 9 6, auto;
+}
+
+button,
+a {
+  cursor: pointer;
+}
+
+body.is-grabbing,
+body.is-grabbing * {
+  cursor: grabbing !important;
 }
 
 /* Fullscreen WebGL stage */
@@ -83,6 +114,7 @@ html.is-scroll-locked {
   height: 100%;
   pointer-events: none;
   z-index: 10;
+  overflow: hidden;
 }
 
 /* Minimal top controls (never #FFB547) */
@@ -104,20 +136,17 @@ html.is-scroll-locked {
   align-items: center;
   gap: 8px;
   padding: 8px 14px;
-  border: 1px solid rgba(245, 247, 255, 0.14);
+  border: 1px solid rgba(245, 247, 255, 0.16);
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.32);
-  color: rgba(245, 247, 255, 0.72);
+  background: rgba(0, 0, 0, 0.36);
+  color: rgba(245, 247, 255, 0.76);
   font-family: var(--font-body);
   font-size: 12.5px;
   font-weight: 400;
-  letter-spacing: 0;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  transition: color 0.35s cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 0.35s cubic-bezier(0.22, 1, 0.36, 1),
-    background 0.35s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.5s ease;
+  transition: color 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    background 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.4s ease;
   opacity: 0;
 }
 
@@ -128,13 +157,13 @@ body.is-ready .hud-btn {
 .hud-btn:hover,
 .hud-btn:focus-visible {
   color: var(--white);
-  border-color: rgba(245, 247, 255, 0.48);
-  background: rgba(61, 90, 254, 0.12);
+  border-color: rgba(245, 247, 255, 0.56);
+  background: rgba(61, 90, 254, 0.16);
   outline: none;
 }
 
 .hud-btn:focus-visible {
-  box-shadow: 0 0 0 2px rgba(61, 90, 254, 0.55);
+  box-shadow: 0 0 0 2px rgba(61, 90, 254, 0.65);
 }
 
 .hud-skip.is-hidden {
@@ -156,7 +185,6 @@ body.is-ready .hud-btn {
   height: 3px;
   background: currentColor;
   border-radius: 1px;
-  transition: height 0.25s ease;
 }
 
 .sound-bars i:nth-child(2) {
@@ -169,7 +197,7 @@ body.is-ready .hud-btn {
 
 .hud-sound[aria-pressed='true'] {
   color: var(--white);
-  border-color: rgba(61, 90, 254, 0.55);
+  border-color: rgba(61, 90, 254, 0.6);
 }
 
 .hud-sound[aria-pressed='true'] .sound-bars i:nth-child(1) {
@@ -189,92 +217,304 @@ body.is-ready .hud-btn {
   to { height: 11px; }
 }
 
-/* Typography — Film title scale, clean masks (whole phrase, never split Persian words) */
-.title-line {
+/* ==========================================================================
+   KINETIC OPENING TYPOGRAPHY (DOM text + GSAP transforms & masks, 60fps!)
+   Whole Persian words ONLY — never split words into letters.
+   ========================================================================== */
+
+/* Shot 1: Matte black curtain halves parted around the igniting point by the blue line */
+.slice-curtain {
   position: fixed;
-  left: 50%;
+  left: 0;
+  right: 0;
+  height: calc(50vh - 22px);
+  background: #000000;
+  pointer-events: none;
+  z-index: 6;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.slice-top {
+  top: 0;
+}
+
+.slice-bottom {
+  bottom: 0;
+}
+
+.blue-slice {
+  position: fixed;
+  left: 0;
+  right: 0;
   top: 50%;
-  transform: translate(-50%, -50%);
-  width: min(92vw, 1100px);
-  text-align: center;
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: clamp(2.1rem, 6.2vw, 5.2rem);
-  line-height: 1.38;
-  color: var(--white);
-  text-shadow: 0 0 28px rgba(245, 247, 255, 0.18);
+  height: 2px;
+  margin-top: -1px;
+  background: linear-gradient(90deg, rgba(61, 90, 254, 0.2) 0%, #3D5AFE 18%, #F5F7FF 50%, #3D5AFE 82%, rgba(61, 90, 254, 0.2) 100%);
+  box-shadow: 0 0 18px rgba(61, 90, 254, 0.9), 0 0 42px rgba(61, 90, 254, 0.45);
+  transform: scaleX(0);
+  transform-origin: center center;
+  opacity: 0;
   pointer-events: none;
-  visibility: hidden;
-  will-change: transform, opacity, filter;
+  z-index: 12;
+  will-change: transform, opacity;
 }
 
-#line-greeting {
-  /* Positioned slightly above the ignited point for optical balance */
-  top: 47%;
-}
-
-#line-name {
-  top: 48%;
-  font-weight: 600;
-  font-size: clamp(2rem, 5.8vw, 4.8rem);
-}
-
-.subtitle-line {
+/* Shot 2: «سلام» huge slam + «چطوری؟» elastic drop-bounce knock */
+.shot2-stage {
   position: fixed;
-  left: 50%;
-  top: 24%;
-  transform: translate(-50%, -50%);
-  width: min(90vw, 820px);
-  text-align: center;
-  font-family: var(--font-display);
-  font-weight: 500;
-  font-size: clamp(1.2rem, 2.7vw, 2.05rem);
-  line-height: 1.5;
-  color: rgba(245, 247, 255, 0.9);
-  letter-spacing: 0;
+  inset: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(18px, 3vw, 42px);
+  direction: rtl;
   pointer-events: none;
   visibility: hidden;
-  will-change: transform, opacity, filter;
+  z-index: 14;
 }
 
-.title-mask {
+.k-word {
+  display: inline-block;
+  color: var(--white);
+  font-family: var(--font-display);
+  line-height: 1.25;
+  white-space: nowrap;
+  will-change: transform, opacity;
+}
+
+.k-salam {
+  font-weight: 800;
+  font-size: clamp(4.2rem, 13.5vw, 10.2rem);
+  letter-spacing: 0;
+}
+
+.k-chetori {
+  font-weight: 500;
+  font-size: clamp(2.1rem, 5.2vw, 4.1rem);
+  color: rgba(245, 247, 255, 0.92);
+  margin-top: clamp(14px, 2.5vw, 34px);
+}
+
+/* Directional whip motion streak (cheap GPU text-shadow, zero filter:blur!) */
+.k-word.is-whip-left {
+  text-shadow: 34px 0 0 rgba(245, 247, 255, 0.22),
+    72px 0 0 rgba(61, 90, 254, 0.20),
+    118px 0 0 rgba(61, 90, 254, 0.08);
+}
+
+/* Shot 3: «من» floor mask rise + «امیرعلی‌ام» depth rush w/ 3 hollow outline trails */
+.shot3-stage {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(14px, 2.4vw, 32px);
+  direction: rtl;
+  pointer-events: none;
+  visibility: hidden;
+  z-index: 14;
+}
+
+.k-mask-floor {
   display: inline-block;
   overflow: hidden;
-  padding: 0.18em 0.16em 0.24em; /* Generous room for Persian ascenders/descenders and dots */
-  vertical-align: middle;
+  padding: 0.14em 0.12em 0.22em;
 }
 
-.title-text {
-  display: inline-block;
-  will-change: transform, opacity, clip-path, filter;
+.k-mask-floor.is-open {
+  overflow: visible;
 }
 
-/* Missing dot target ring (cold white hairline only) */
+.k-man {
+  font-weight: 600;
+  font-size: clamp(2.3rem, 5.2vw, 4.2rem);
+  color: rgba(245, 247, 255, 0.88);
+}
+
+.k-depth-stack {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+}
+
+.k-amirali,
+.k-outline {
+  grid-area: 1 / 1;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: clamp(2.9rem, 8.6vw, 7.2rem);
+  line-height: 1.28;
+  white-space: nowrap;
+  will-change: transform, opacity;
+}
+
+.k-outline {
+  color: transparent;
+  -webkit-text-stroke: 1.5px rgba(245, 247, 255, 0.56);
+  pointer-events: none;
+  opacity: 0;
+}
+
+.k-outline-2 {
+  -webkit-text-stroke: 1.5px rgba(61, 90, 254, 0.72);
+}
+
+.k-outline-3 {
+  -webkit-text-stroke: 1.2px rgba(61, 90, 254, 0.45);
+}
+
+/* Shot 4: Screen split collision («ولی صدام» top, «می‌کنن…» bottom) */
+.shot4-stage {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+  visibility: hidden;
+  z-index: 14;
+}
+
+.k-vali {
+  font-weight: 500;
+  font-size: clamp(2.1rem, 4.8vw, 3.8rem);
+  color: rgba(245, 247, 255, 0.90);
+}
+
+.k-mikonan {
+  font-weight: 800;
+  font-size: clamp(2.8rem, 6.8vw, 5.4rem);
+  color: var(--white);
+}
+
+/* Shot 5 Drop Payoff: Giant «طالب» punch + opposing repeated «طالب» marquee lines */
+.drop-kinetic {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  z-index: 13;
+}
+
+.marquee-bg {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(28px, 6vh, 64px);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.marquee-row {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(1.3rem, 2.7vw, 2.3rem);
+  white-space: nowrap;
+  color: transparent;
+  -webkit-text-stroke: 1px rgba(245, 247, 255, 0.24);
+  text-align: center;
+  will-change: transform, opacity;
+}
+
+.marquee-r2 {
+  -webkit-text-stroke: 1px rgba(61, 90, 254, 0.42);
+}
+
+.giant-talab {
+  position: fixed;
+  left: 50%;
+  top: 47%;
+  transform: translate(-50%, -50%) scale(0.65);
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: clamp(6rem, 22vw, 17rem);
+  line-height: 1.05;
+  color: var(--white);
+  text-shadow: 0 0 36px rgba(61, 90, 254, 0.45);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+/* Single high-contrast impact frame wash */
+.impact-flash {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(circle at var(--ix, 50%) var(--iy, 50%), rgba(245, 247, 255, 0.28) 0%, rgba(61, 90, 254, 0.22) 28%, rgba(0, 0, 0, 0) 64%);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 9;
+  will-change: opacity;
+}
+
+/* Glowing missing dot target ring under «ٮ» */
 .dot-slot-ring {
   position: fixed;
   left: 0;
   top: 0;
-  width: 44px;
-  height: 44px;
-  margin-left: -22px;
-  margin-top: -22px;
+  width: 46px;
+  height: 46px;
+  margin-left: -23px;
+  margin-top: -23px;
   border-radius: 50%;
-  border: 1px dashed rgba(245, 247, 255, 0.34);
+  border: 2px solid rgba(245, 247, 255, 0.78);
+  box-shadow: 0 0 18px rgba(61, 90, 254, 0.62), inset 0 0 10px rgba(61, 90, 254, 0.34);
   pointer-events: none;
   opacity: 0;
   transform: translate3d(-999px, -999px, 0) scale(1);
   will-change: transform, opacity;
   z-index: 12;
+  transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.dot-slot-ring.is-armed {
+  border-color: var(--white);
+  background-color: rgba(61, 90, 254, 0.24);
+  box-shadow: 0 0 28px rgba(61, 90, 254, 0.85), inset 0 0 16px rgba(245, 247, 255, 0.35);
 }
 
 .dot-slot-inner {
   position: absolute;
-  inset: 7px;
+  inset: 8px;
   border-radius: 50%;
-  border: 1px solid rgba(245, 247, 255, 0.16);
+  border: 1px dashed rgba(245, 247, 255, 0.56);
 }
 
-/* Guide arc connecting idle point to slot */
+/* Touch-screen animated finger hint (ONLY visible on touch/coarse pointers!) */
+.touch-finger-hint {
+  display: none;
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 32px;
+  height: 38px;
+  margin-left: -10px;
+  margin-top: -6px;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 26;
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.85));
+  will-change: transform, opacity;
+}
+
+@media (pointer: coarse) {
+  .touch-finger-hint {
+    display: block;
+  }
+}
+
+/* Guide SVG + ghost trail HINT */
 .drag-guide {
   position: fixed;
   inset: 0;
@@ -285,17 +525,21 @@ body.is-ready .hud-btn {
   z-index: 11;
 }
 
+.ghost-hint-trail {
+  opacity: 0;
+}
+
 /* Drag prompt */
 .drag-prompt {
   position: fixed;
   left: 50%;
-  bottom: clamp(54px, 11vh, 108px);
+  bottom: clamp(54px, 11vh, 102px);
   transform: translateX(-50%);
   text-align: center;
   width: min(90vw, 480px);
   pointer-events: none;
   opacity: 0;
-  will-change: transform, opacity, filter;
+  will-change: transform, opacity;
   z-index: 14;
 }
 
@@ -304,24 +548,24 @@ body.is-ready .hud-btn {
   font-family: var(--font-body);
   font-size: clamp(0.95rem, 1.4vw, 1.15rem);
   font-weight: 400;
-  color: rgba(245, 247, 255, 0.84);
-  text-shadow: 0 0 18px rgba(61, 90, 254, 0.25);
+  color: rgba(245, 247, 255, 0.88);
 }
 
-/* Invisible interactive drag/keyboard handle tracking the point */
+/* Generous 64px hit radius (128x128px) pointer-captured drag/keyboard handle */
 .point-handle {
   position: fixed;
   left: 0;
   top: 0;
-  width: 96px;
-  height: 96px;
-  margin-left: -48px;
-  margin-top: -48px;
+  width: 128px;
+  height: 128px;
+  margin-left: -64px;
+  margin-top: -64px;
   border: none;
   border-radius: 50%;
   background: transparent;
   pointer-events: none;
   touch-action: none;
+  -webkit-tap-highlight-color: transparent;
   z-index: 25;
   transform: translate3d(-999px, -999px, 0);
 }
@@ -336,11 +580,11 @@ body.is-ready .hud-btn {
 }
 
 .point-handle:focus-visible {
-  outline: 1.5px solid rgba(245, 247, 255, 0.72);
-  outline-offset: -12px;
+  outline: 1.5px solid rgba(245, 247, 255, 0.78);
+  outline-offset: -18px;
 }
 
-/* Post-drop subtle scroll cue */
+/* Post-drop subtle scroll cue (padded cleanly above viewport bottom) */
 .scroll-cue {
   position: fixed;
   left: 50%;
@@ -359,13 +603,13 @@ body.is-ready .hud-btn {
 .scroll-cue-text {
   font-family: var(--font-body);
   font-size: 12px;
-  color: rgba(245, 247, 255, 0.62);
+  color: rgba(245, 247, 255, 0.74);
 }
 
 .scroll-cue-line {
   width: 1px;
-  height: 36px;
-  background: linear-gradient(to bottom, rgba(245, 247, 255, 0.65), rgba(61, 90, 254, 0));
+  height: 30px;
+  background: linear-gradient(to bottom, rgba(245, 247, 255, 0.75), rgba(61, 90, 254, 0));
   transform-origin: top center;
   animation: scrollPulse 2s cubic-bezier(0.65, 0, 0.35, 1) infinite;
 }
@@ -376,7 +620,7 @@ body.is-ready .hud-btn {
   100% { transform: scaleY(0.15); opacity: 0; transform-origin: bottom center; }
 }
 
-/* Scroll spacer unlocked after drop (Phase 1 subtle depth scroll) */
+/* Scroll spacer unlocked after drop — continuous Scenes 3 & 4 camera track */
 .scroll-track {
   height: 0;
   width: 100%;
@@ -384,28 +628,489 @@ body.is-ready .hud-btn {
 }
 
 body.is-scroll-unlocked .scroll-track {
-  height: 150vh;
+  height: 920vh;
 }
 
-/* Subtle precision cursor ring when pointer is over controls or after dot is seated */
+/* ==========================================================================
+   SCENES 3 & 4 — Continuous Single-Take Camera Overlays
+   Open hairline typographic rules only (NO card grids, NO gradient blobs,
+   NO #FFB547 outside the hero point).
+   ========================================================================== */
+.scene-journey {
+  z-index: 16;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.scene-journey.is-visible {
+  opacity: 1;
+  visibility: visible;
+}
+
+/* Scene 3 Persian labels */
+.s3-labels {
+  position: fixed;
+  left: 50%;
+  bottom: clamp(40px, 8vh, 88px);
+  transform: translateX(-50%);
+  width: min(92vw, 760px);
+  height: 76px;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.s3-label {
+  grid-area: 1 / 1;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(1.65rem, 3.6vw, 2.8rem);
+  line-height: 1.35;
+  color: var(--white);
+  text-align: center;
+  opacity: 0;
+  transform: translate3d(0, 0, 0);
+  will-change: transform, opacity;
+  white-space: nowrap;
+}
+
+/* Scene 4 open architectural hairline grid (NO cards, NO fills, NO boxes) */
+.s4-grid-stage {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  opacity: 0;
+  will-change: opacity;
+}
+
+.s4-grid-rules {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(88vw, 940px);
+  height: min(46vh, 300px);
+  pointer-events: none;
+  opacity: 0;
+  /* Pure hairline datum lines — NO card backgrounds or shadows */
+  background-image:
+    linear-gradient(to right, rgba(61, 90, 254, 0.24) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(61, 90, 254, 0.24) 1px, transparent 1px);
+  background-size: 20% 50%;
+  border-left: 1px solid rgba(245, 247, 255, 0.16);
+  border-top: 1px solid rgba(245, 247, 255, 0.16);
+  border-right: 1px solid rgba(61, 90, 254, 0.24);
+  border-bottom: 1px solid rgba(61, 90, 254, 0.24);
+  will-change: opacity, transform;
+}
+
+.s4-words {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.s4-word {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: inline-block;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(1.35rem, 3.05vw, 2.55rem);
+  line-height: 1.3;
+  color: var(--white);
+  white-space: nowrap;
+  transform-origin: center center;
+  will-change: transform, opacity;
+  opacity: 0;
+}
+
+.s4-word.is-snapped {
+  text-shadow: 0 0 18px rgba(61, 90, 254, 0.26);
+}
+
+/* Mobile refinements for Scene 3 & 4 */
+@media (max-width: 767px) {
+  .s3-labels {
+    bottom: max(68px, env(safe-area-inset-bottom) + 52px);
+  }
+
+  .s3-label {
+    font-size: clamp(1.45rem, 6.2vw, 2.05rem);
+  }
+
+  .s4-grid-rules {
+    width: 88vw;
+    height: min(44vh, 320px);
+    background-size: 33.3333% 33.3333%;
+  }
+
+  .s4-word {
+    font-size: clamp(1.18rem, 5.2vw, 1.65rem);
+  }
+}
+
+/* ==========================================================================
+   SCENE 5 — Solar System of Orbiting Glass Spheres & Liquid Morph Panel
+   (Strictly NO card grids; strictly #000, #F5F7FF, #3D5AFE — #FFB547 sun only)
+   ========================================================================== */
+.s5-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  z-index: 20;
+  will-change: opacity;
+}
+
+.s5-layer.is-active {
+  opacity: 1;
+  visibility: visible;
+}
+
+.s5-planets {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.planet-hit {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 92px;
+  height: 92px;
+  margin-left: -46px;
+  margin-top: -46px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding-bottom: 0;
+  color: var(--white);
+  font-family: var(--font-body);
+  cursor: pointer;
+  transform: translate3d(-999px, -999px, 0);
+  will-change: transform, opacity;
+  transition: opacity 0.28s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.s5-layer.is-active .planet-hit {
+  pointer-events: auto;
+}
+
+.planet-hit:focus-visible {
+  outline: 1.5px solid rgba(245, 247, 255, 0.85);
+  outline-offset: 4px;
+}
+
+.planet-hit.is-dimmed {
+  opacity: 0.3;
+}
+
+.s5-layer.has-panel-open .planet-caption {
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.planet-caption {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  pointer-events: none;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.92);
+  transition: opacity 0.24s ease;
+}
+
+.planet-caption-fa {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 500;
+  color: rgba(245, 247, 255, 0.92);
+}
+
+.planet-caption-en {
+  font-family: var(--font-body);
+  font-size: 10.5px;
+  color: rgba(245, 247, 255, 0.56);
+}
+
+/* Liquid-morphing glass panel born from the hovered/tapped/focused sphere */
+.project-panel {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: min(88vw, 440px);
+  padding: 28px 28px 26px;
+  background: rgba(6, 10, 24, 0.90);
+  border: 1px solid rgba(245, 247, 255, 0.24);
+  box-shadow:
+    inset 0 0 0 1px rgba(61, 90, 254, 0.22),
+    0 24px 64px rgba(0, 0, 0, 0.72),
+    0 0 42px rgba(61, 90, 254, 0.20);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-radius: 50%;
+  color: var(--white);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, -50%) scale(0.18);
+  transform-origin: center center;
+  z-index: 32;
+  will-change: transform, opacity, border-radius;
+}
+
+.project-panel.is-open {
+  pointer-events: auto;
+  visibility: visible;
+}
+
+.panel-close {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid rgba(245, 247, 255, 0.22);
+  background: rgba(0, 0, 0, 0.35);
+  color: rgba(245, 247, 255, 0.78);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: border-color 0.22s ease, color 0.22s ease, background 0.22s ease;
+}
+
+.panel-close:hover,
+.panel-close:focus-visible {
+  color: var(--white);
+  border-color: rgba(245, 247, 255, 0.68);
+  background: rgba(61, 90, 254, 0.22);
+  outline: none;
+}
+
+.panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  padding-left: 34px;
+  margin-bottom: 14px;
+}
+
+.panel-title-fa {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(1.35rem, 2.2vw, 1.7rem);
+  color: var(--white);
+}
+
+.panel-title-en {
+  font-family: var(--font-body);
+  font-size: 0.92rem;
+  font-weight: 400;
+  color: rgba(245, 247, 255, 0.62);
+}
+
+.panel-desc {
+  font-family: var(--font-body);
+  font-size: 0.98rem;
+  line-height: 1.75;
+  color: rgba(245, 247, 255, 0.92);
+  margin-bottom: 18px;
+}
+
+.panel-meta {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid rgba(245, 247, 255, 0.14);
+  padding-top: 14px;
+  margin-bottom: 16px;
+}
+
+.panel-meta:empty {
+  display: none;
+}
+
+.panel-meta-row {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.panel-meta-row dt {
+  color: rgba(245, 247, 255, 0.56);
+  flex-shrink: 0;
+}
+
+.panel-meta-row dd {
+  color: var(--white);
+}
+
+.panel-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(61, 90, 254, 0.65);
+  background: rgba(61, 90, 254, 0.18);
+  color: var(--white);
+  text-decoration: none;
+  font-size: 0.88rem;
+  transition: background 0.24s ease, border-color 0.24s ease, transform 0.24s ease;
+}
+
+.panel-link[hidden] {
+  display: none !important;
+}
+
+.panel-link:hover,
+.panel-link:focus-visible {
+  background: rgba(61, 90, 254, 0.36);
+  border-color: var(--white);
+  outline: none;
+  transform: translateY(-1px);
+}
+
+/* ==========================================================================
+   SCENE 6 — Collapse into the dot: «بیا یه چیزی بسازیم» + GitHub ONLY
+   ========================================================================== */
+.s6-layer {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  z-index: 22;
+  will-change: opacity, transform;
+}
+
+.s6-layer.is-active {
+  visibility: visible;
+}
+
+.s6-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(2rem, 5.4vw, 4.4rem);
+  line-height: 1.35;
+  color: var(--white);
+  text-align: center;
+  margin-bottom: clamp(120px, 22vh, 175px); /* Open center stage directly for the glowing dot! */
+}
+
+.s6-links {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  pointer-events: auto;
+}
+
+.s6-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 22px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 247, 255, 0.28);
+  background: rgba(0, 0, 0, 0.44);
+  color: var(--white);
+  text-decoration: none;
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: border-color 0.26s ease, background 0.26s ease, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.s6-link:hover,
+.s6-link:focus-visible {
+  border-color: var(--white);
+  background: rgba(61, 90, 254, 0.22);
+  transform: translateY(-2px);
+  outline: none;
+}
+
+.s6-link:focus-visible {
+  box-shadow: 0 0 0 2px rgba(61, 90, 254, 0.65);
+}
+
+@media (max-width: 767px) {
+  .planet-hit {
+    width: 74px;
+    height: 74px;
+    margin-left: -37px;
+    margin-top: -37px;
+  }
+
+  .planet-caption-fa {
+    font-size: 11.5px;
+  }
+
+  .planet-caption-en {
+    font-size: 9.5px;
+  }
+
+  .project-panel {
+    width: 90vw;
+    padding: 22px 20px 20px;
+  }
+
+  .s6-title {
+    margin-bottom: 132px;
+    padding: 0 18px;
+  }
+}
+
+/* Subtle precision cursor ring when hovering UI or post-drop */
 .cursor-echo {
   position: fixed;
   left: 0;
   top: 0;
-  width: 26px;
-  height: 26px;
-  margin-left: -13px;
-  margin-top: -13px;
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  margin-top: -12px;
   border-radius: 50%;
-  border: 1px solid rgba(245, 247, 255, 0.38);
+  border: 1px solid rgba(245, 247, 255, 0.42);
   pointer-events: none;
   opacity: 0;
   z-index: 50;
-  transform: translate3d(-999px, -999px, 0) scale(0.8);
-  transition: opacity 0.28s ease, width 0.25s cubic-bezier(0.22, 1, 0.36, 1),
-    height 0.25s cubic-bezier(0.22, 1, 0.36, 1),
-    margin 0.25s cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 0.25s ease;
+  transform: translate3d(-999px, -999px, 0);
+  transition: opacity 0.24s ease, width 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    margin 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.22s ease;
   will-change: transform, opacity;
 }
 
@@ -414,14 +1119,14 @@ body.is-scroll-unlocked .scroll-track {
 }
 
 .cursor-echo.is-hover-ui {
-  width: 40px;
-  height: 40px;
-  margin-left: -20px;
-  margin-top: -20px;
-  border-color: rgba(245, 247, 255, 0.78);
+  width: 38px;
+  height: 38px;
+  margin-left: -19px;
+  margin-top: -19px;
+  border-color: rgba(245, 247, 255, 0.85);
 }
 
-/* Fallback word (WebGL disabled only — hidden normally) */
+/* Fallback word (WebGL disabled only) */
 .fallback-word {
   position: fixed;
   left: 50%;
@@ -470,31 +1175,43 @@ body.no-webgl .fallback-word {
     font-size: 11.5px;
   }
 
-  .subtitle-line {
-    top: 29%;
-    font-size: clamp(1.1rem, 4.6vw, 1.55rem);
+  .shot2-stage {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .shot3-stage {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .k-salam {
+    font-size: clamp(4.2rem, 22vw, 6.2rem);
+  }
+
+  .k-chetori {
+    margin-top: 0;
+    font-size: clamp(2rem, 9vw, 2.8rem);
+  }
+
+  .k-amirali,
+  .k-outline {
+    font-size: clamp(2.6rem, 12.2vw, 3.8rem);
   }
 
   .drag-prompt {
-    bottom: max(54px, env(safe-area-inset-bottom) + 34px);
-  }
-
-  .point-handle {
-    width: 120px;
-    height: 120px;
-    margin-left: -60px;
-    margin-top: -60px;
+    bottom: max(58px, env(safe-area-inset-bottom) + 38px);
   }
 
   .dot-slot-ring {
-    width: 38px;
-    height: 38px;
-    margin-left: -19px;
-    margin-top: -19px;
+    width: 34px;
+    height: 34px;
+    margin-left: -17px;
+    margin-top: -17px;
   }
 
-  .cursor-echo {
-    display: none;
+  .dot-slot-inner {
+    inset: 6px;
   }
 }
 

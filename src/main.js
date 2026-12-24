@@ -1,7 +1,7 @@
 // Entry point: bootstraps fonts, samples «طالٮ» + dot centroid from canvas,
-// wires Web Audio toggle, Skip, WebGL stage, and GSAP timeline.
+// wires Web Audio toggle, Skip->Scene 5, single-pass WebGL stage, and full S1–S6 experience.
 
-import { detectDeviceProfile, TEXT } from './config.js';
+import { detectDeviceProfile, TEXT, PROJECTS } from './config.js';
 import { waitForFonts, samplePersianWordParticles } from './fonts.js';
 import { SoundEngine } from './audio.js';
 import { PortfolioStage } from './scene.js';
@@ -12,18 +12,57 @@ function getDom() {
     canvas: document.getElementById('stage'),
     soundToggle: document.getElementById('sound-toggle'),
     skipBtn: document.getElementById('skip-btn'),
-    lineGreeting: document.getElementById('line-greeting'),
-    lineName: document.getElementById('line-name'),
-    lineAlias: document.getElementById('line-alias'),
+    // Kinetic Opening Shot 1–4 DOM refs
+    sliceTop: document.getElementById('slice-top'),
+    sliceBottom: document.getElementById('slice-bottom'),
+    blueSlice: document.getElementById('blue-slice'),
+    shot2Stage: document.getElementById('shot2-stage'),
+    wordSalam: document.getElementById('word-salam'),
+    wordChetori: document.getElementById('word-chetori'),
+    shot3Stage: document.getElementById('shot3-stage'),
+    wordMan: document.getElementById('word-man'),
+    wordAmirali: document.getElementById('word-amirali'),
+    outlines: [
+      document.querySelector('.k-outline-1'),
+      document.querySelector('.k-outline-2'),
+      document.querySelector('.k-outline-3'),
+    ],
+    shot4Stage: document.getElementById('shot4-stage'),
+    wordVali: document.getElementById('word-vali'),
+    wordMikonan: document.getElementById('word-mikonan'),
+    dropKinetic: document.getElementById('drop-kinetic'),
+    giantTalab: document.getElementById('giant-talab'),
+    marqueeR1: document.getElementById('marquee-r1'),
+    marqueeR2: document.getElementById('marquee-r2'),
+    marqueeR3: document.getElementById('marquee-r3'),
+    impactFlash: document.getElementById('impact-flash'),
     nameSrStatus: document.getElementById('name-sr-status'),
     dotSlotRing: document.getElementById('dot-slot-ring'),
     dragGuide: document.getElementById('drag-guide'),
     dragGuidePath: document.getElementById('drag-guide-path'),
+    ghostHintTrail: document.getElementById('ghost-hint-trail'),
+    ghostHintBead: document.getElementById('ghost-hint-bead'),
+    touchFingerHint: document.getElementById('touch-finger-hint'),
     dragPrompt: document.getElementById('drag-prompt'),
     pointHandle: document.getElementById('point-handle'),
     scrollCue: document.getElementById('scroll-cue'),
     scrollTrack: document.getElementById('scroll-track'),
-    cursorEcho: document.getElementById('cursor-echo'),
+    sceneJourney: document.getElementById('scene-3-4'),
+    s3Labels: [...document.querySelectorAll('.s3-label')],
+    s4GridStage: document.getElementById('s4-grid-stage'),
+    s4GridRules: document.getElementById('s4-grid-rules'),
+    s4Words: [...document.querySelectorAll('.s4-word')],
+    s5Layer: document.getElementById('s5-layer'),
+    s5Planets: document.getElementById('s5-planets'),
+    projectPanel: document.getElementById('project-panel'),
+    panelClose: document.getElementById('panel-close'),
+    panelTitleFa: document.getElementById('panel-title-fa'),
+    panelTitleEn: document.getElementById('panel-title-en'),
+    panelDesc: document.getElementById('panel-desc'),
+    panelMeta: document.getElementById('panel-meta'),
+    panelLink: document.getElementById('panel-link'),
+    s6Layer: document.getElementById('s6-layer'),
+    contactGithub: document.getElementById('contact-github'),
     loaderStatus: document.getElementById('loader-status'),
   };
 }
@@ -35,6 +74,9 @@ function updateSoundButton(btn, enabled) {
 }
 
 function exposeDiagnostics(stage, experience, profile, fontInfo, wordData) {
+  const ptOut = { x: 0, y: 0 };
+  const slOut = { x: 0, y: 0 };
+
   window.__TALAB__ = {
     getState: () => ({
       phase: experience.phase,
@@ -43,50 +85,40 @@ function exposeDiagnostics(stage, experience, profile, fontInfo, wordData) {
       interactiveReady: experience.interactiveReady,
       isDragging: experience.isDragging,
       idleTimer: +experience.idleTimer.toFixed(2),
+      ghostHintActive: experience.ghostHintActive,
+      ghostHintsShown: experience.metrics.ghostHintsShown,
+      springBacks: experience.metrics.springBacks,
       fps: stage.fps,
       avgFrameMs: stage.avgFrameMs,
+      qualityTier: stage.qualityTier,
       wordForm: +stage.state.wordForm.toFixed(3),
       flood: +stage.state.flood.toFixed(3),
       cameraZ: +stage.state.cameraZ.toFixed(3),
       frozen: stage.state.frozen,
       freezeDurationMs: experience.metrics.freezeDurationMs,
       dropTrigger: experience.metrics.dropTrigger,
+      scrollStage: experience.metrics.scrollStage,
+      sculptMix: +stage.state.sculptMix.toFixed(3),
+      morphPhase: +stage.state.morphPhase.toFixed(3),
+      fallScatter: +stage.state.fallScatter.toFixed(3),
+      cameraX: +stage.state.cameraX.toFixed(3),
+      cameraY: +stage.state.cameraY.toFixed(3),
+      s5Opacity: +stage.state.s5Opacity.toFixed(3),
+      s5Collapse: +stage.state.s5Collapse.toFixed(3),
+      orbitSpeed: +stage.state.orbitSpeedCurrent.toFixed(3),
+      activeProjectId: experience.activeProjectId,
       timestamps: experience.metrics.timestamps,
       particleCount: wordData.count,
+      dustCount: stage.dustMaxCount,
       pixelRatio: stage.pixelRatio,
-      pointPx: stage.worldToScreen(stage.pointWorld),
-      slotPx: stage.worldToScreen(stage.dotWorldTarget),
+      pointPx: { ...stage.worldToScreen(stage.pointWorld, ptOut) },
+      slotPx: { ...stage.worldToScreen(stage.dotWorldTarget, slOut) },
       fontInfo,
       wordDiagnostics: wordData.diagnostics,
       profile,
     }),
-    // Allow QA to inspect whether the scroll really moves ScrollTrigger after drop
     getScrollProgress: () => +(stage.state.scrollDrift.toFixed(3)),
   };
-  // Expose opt-in ?qa=1 dataset mirror for automated tests (zero DOM/visual change normally)
-  const qaMode = new URLSearchParams(window.location.search).has('qa');
-  if (qaMode) {
-    document.body.dataset.qaFontInfo = JSON.stringify(fontInfo);
-    document.body.dataset.qaWordDiag = JSON.stringify(wordData.diagnostics);
-    document.body.dataset.qaParticleCount = String(wordData.count);
-    document.body.dataset.qaPixelRatio = String(stage.pixelRatio);
-    setInterval(() => {
-      const s = window.__TALAB__.getState();
-      document.body.dataset.qaFps = String(s.fps);
-      document.body.dataset.qaAvgFrameMs = String(s.avgFrameMs);
-      document.body.dataset.qaFreezeMs = String(s.freezeDurationMs);
-      document.body.dataset.qaDropTrigger = String(s.dropTrigger || '');
-      document.body.dataset.qaWordForm = String(s.wordForm);
-      document.body.dataset.qaFlood = String(s.flood);
-      document.body.dataset.qaCameraZ = String(s.cameraZ);
-      document.body.dataset.qaScrollProgress = String(window.__TALAB__.getScrollProgress());
-      document.body.dataset.qaTimestamps = JSON.stringify(s.timestamps);
-      document.body.dataset.qaPointPx = `${s.pointPx.x.toFixed(1)},${s.pointPx.y.toFixed(1)}`;
-      document.body.dataset.qaSlotPx = `${s.slotPx.x.toFixed(1)},${s.slotPx.y.toFixed(1)}`;
-      document.body.dataset.qaDpr = String(window.devicePixelRatio || 1);
-      document.body.dataset.qaViewport = `${window.innerWidth}x${window.innerHeight}`;
-    }, 150);
-  }
 }
 
 async function boot() {
@@ -94,16 +126,12 @@ async function boot() {
   const profile = detectDeviceProfile();
   const sound = new SoundEngine();
 
-  if (!profile.isMobile && window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
-    document.body.classList.add('has-custom-cursor');
-  }
-
   let stage;
   try {
     stage = new PortfolioStage(dom.canvas, profile);
   } catch (err) {
-    console.warn('WebGL unavailable, falling back to static typography.', err);
-    document.body.classList.add('no-webgl', 'is-ready');
+    console.warn('WebGL unavailable.', err);
+    document.body.classList.add('is-ready');
     document.body.classList.remove('is-loading', 'is-scroll-locked');
     return;
   }
@@ -113,14 +141,14 @@ async function boot() {
     sound,
     profile,
     dom,
+    projects: PROJECTS,
     onPhaseChange: (phase) => {
-      if (phase === 'scene2_complete' || phase === 'scene2_skipped_complete') {
+      if (phase === 'scene2_complete' || phase === 'scene5_projects_skipped') {
         dom.loaderStatus.textContent = `${TEXT.fullName} — اسکرول باز شد`;
       }
     },
   });
 
-  // Wire controls immediately (sound off by default!)
   updateSoundButton(dom.soundToggle, false);
   dom.soundToggle.addEventListener('click', () => {
     const next = sound.setEnabled(!sound.enabled);
@@ -131,7 +159,6 @@ async function boot() {
     experience.skip();
   });
 
-  // Start rendering loop immediately so the SAME point acts as the loader from frame 1!
   let lastTime = performance.now();
   let rafId = 0;
   let paused = false;
@@ -140,7 +167,7 @@ async function boot() {
     if (paused) return;
     const rawDt = (now - lastTime) * 0.001;
     lastTime = now;
-    const dt = Math.min(rawDt, 0.05); // Protect timelines from tab-switch spikes
+    const dt = Math.min(rawDt, 0.05);
 
     experience.update(dt);
     stage.render(dt);
@@ -150,11 +177,13 @@ async function boot() {
 
   document.addEventListener('visibilitychange', () => {
     paused = document.hidden;
+    if (window.gsap) window.gsap.globalTimeline.paused(paused);
     if (!paused) {
       lastTime = performance.now();
       rafId = requestAnimationFrame(tick);
     } else if (rafId) {
       cancelAnimationFrame(rafId);
+      rafId = 0;
     }
   });
 
@@ -164,15 +193,18 @@ async function boot() {
     resizeTimer = setTimeout(() => {
       stage.resize();
       if (experience.dropped) {
-        stage.pointWorld.copy(stage.dotWorldTarget);
+        if (stage.state.scrollDrift <= 0.002) {
+          stage.pointWorld.copy(stage.dotWorldTarget);
+        } else {
+          experience._applyContinuousScroll(stage.state.scrollDrift);
+        }
       } else if (experience.interactiveReady) {
-        experience._updateSlotRingAndGuide(stage.state.magnet);
+        experience._syncInteractiveOverlay(false);
       }
       if (window.ScrollTrigger) window.ScrollTrigger.refresh();
     }, 120);
   });
 
-  // Wait for fonts (Alexandria & Vazirmatn) while the hero point animates as loader
   const fontInfo = await waitForFonts();
   const wordData = samplePersianWordParticles({
     count: profile.wordParticles,
@@ -180,8 +212,7 @@ async function boot() {
   });
   stage.setWordParticles(wordData);
 
-  // Brief graceful beat so loader-to-ignition transition feels deliberate, not janky
-  await new Promise((r) => setTimeout(r, 120));
+  await new Promise((r) => setTimeout(r, 80));
 
   document.body.classList.remove('is-loading');
   document.body.classList.add('is-ready');
@@ -191,7 +222,6 @@ async function boot() {
   experience.start();
 }
 
-// Wait for deferred GSAP scripts
 if (document.readyState === 'complete') {
   boot();
 } else {

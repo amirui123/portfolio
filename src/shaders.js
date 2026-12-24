@@ -1,23 +1,25 @@
-// Custom GLSL shaders tuned for pure black, #F5F7FF, #3D5AFE, and warm #FFB547 strictly on the point.
+// Lightweight single-pass GLSL shaders (NO EffectComposer / NO UnrealBloomPass).
+// Exact sRGB colour uniforms under NoToneMapping so #FFB547 stays molten amber,
+// #3D5AFE stays deep electric blue over pure black, and #F5F7FF stays crisp cold white.
 
 export const BACKGROUND_FLOOD_VERT = /* glsl */ `
-  varying vec2 vUv;
   void main() {
-    vUv = uv;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    // True clip-space fullscreen quad: NEVER clips during camera pan, pitch, or dive!
+    gl_Position = vec4(position.xy, 0.9999, 1.0);
   }
 `;
 
 export const BACKGROUND_FLOOD_FRAG = /* glsl */ `
   uniform float uTime;
   uniform float uFlood;       // 0..1 flood expansion after drop
+  uniform float uCenterBias;  // 0 = centered on dot (Scene 2 drop), 1 = soft stage center (Scenes 3–4)
   uniform vec2 uOriginUv;     // Dot screen UV (0..1)
   uniform vec2 uResolution;   // Drawing buffer size in pixels
   uniform float uAspect;
-  uniform vec3 uBlue;         // #3D5AFE in linear space
-  uniform vec3 uWhite;        // #F5F7FF in linear space
-  uniform float uIdleBreath;  // subtle pre-drop depth presence
-  varying vec2 vUv;
+  uniform vec3 uBlue;         // #3D5AFE exact sRGB
+  uniform vec3 uWhite;        // #F5F7FF exact sRGB
+  uniform float uGrain;       // subtle cinema grain integrated here (0 extra passes!)
+  uniform float uHighQuality; // 1 = subtle 2-octave texture, 0 = cheapest smooth wash
 
   float hash(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -34,54 +36,48 @@ export const BACKGROUND_FLOOD_FRAG = /* glsl */ `
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
   }
 
-  float fbm(vec2 p) {
-    float v = 0.0;
-    float a = 0.5;
-    for (int i = 0; i < 4; i++) {
-      v += a * noise(p);
-      p = p * 2.03 + vec2(1.7, 9.2);
-      a *= 0.5;
-    }
-    return v;
-  }
-
   void main() {
     vec2 screenUv = gl_FragCoord.xy / max(uResolution, vec2(1.0));
-    vec2 d = screenUv - uOriginUv;
+    vec2 origin = mix(uOriginUv, vec2(0.5, 0.5), uCenterBias);
+    vec2 d = screenUv - origin;
     d.x *= uAspect;
     float dist = length(d);
 
-    // Pure black pre-drop ground with almost imperceptible depth vignette
+    // Pure black cinema ground
     vec3 col = vec3(0.0);
 
-    // Flood wave expanding cleanly from the point using #3D5AFE and #F5F7FF ONLY
     if (uFlood > 0.001) {
-      float radius = uFlood * 1.65;
-      float edgeSoft = 0.36 + uFlood * 0.28;
-      float n = fbm(d * 2.8 + vec2(uTime * 0.06, -uTime * 0.04));
+      float radius = mix(uFlood * 1.38, 1.85, uCenterBias);
+      float edgeSoft = 0.34 + uFlood * 0.36;
+
+      float n = 0.5;
+      if (uHighQuality > 0.5) {
+        n = 0.65 * noise(d * 2.5 + vec2(uTime * 0.05, -uTime * 0.03))
+          + 0.35 * noise(d * 5.2 - vec2(uTime * 0.04, uTime * 0.02));
+      }
+
       float distorted = dist - (n - 0.5) * 0.14 * uFlood;
-
       float fill = smoothstep(radius, radius - edgeSoft, distorted);
-      // Crest highlight along advancing front in cold white-blue
-      float crest = exp(-pow((distorted - (radius - 0.08)) / 0.13, 2.0)) * (1.0 - smoothstep(0.65, 1.0, uFlood));
 
-      // Deep atmospheric electric blue falloff (keeps pure black edges & cinematic contrast)
-      float radialCore = exp(-dist * 1.75) * 0.34;
-      float stageWash = (fill * 0.19 + radialCore) * (0.72 + 0.28 * n);
+      // Leading electric-blue/cold-white wave crest ONLY during initial drop expansion (no donut in Scene 4!)
+      float crest = exp(-pow((distorted - (radius - 0.05)) / 0.09, 2.0))
+        * (1.0 - smoothstep(0.52, 0.96, uFlood))
+        * (1.0 - uCenterBias);
 
-      // Subtle horizon depth band so colour flood feels volumetric, never flat blob
-      float vignette = smoothstep(1.35, 0.22, length((screenUv - 0.5) * vec2(uAspect * 0.72, 1.0)));
+      // Keep OUTER corners pure black (#000) for dramatic contrast
+      vec2 centered = (screenUv - 0.5) * vec2(uAspect * 0.85, 1.2);
+      float outerMask = smoothstep(1.08, 0.16, length(centered));
 
-      col += uBlue * stageWash * vignette;
-      col += mix(uBlue, uWhite, 0.55) * crest * 0.22;
-      col += uWhite * exp(-dist * 4.2) * 0.075 * uFlood;
+      float wash = fill * exp(-dist * 1.45) * 0.54 * (0.80 + 0.30 * n) * outerMask;
+      col += uBlue * wash;
+      col += mix(uBlue, uWhite, 0.5) * crest * 0.24 * outerMask;
+      col += uWhite * exp(-length((screenUv - vec2(0.5, 0.52)) * vec2(uAspect * 0.85, 2.1)) * 2.8) * 0.03 * uFlood;
     }
 
-    // Ultra-subtle cold pre-drop stage depth near dot slot when words form
-    if (uIdleBreath > 0.001) {
-      float breath = exp(-dist * 5.0) * 0.024 * uIdleBreath;
-      col += uBlue * breath;
-    }
+    // Subtle integrated 24fps 35mm grain (zero extra render pass)
+    float frameSeed = floor(uTime * 24.0) * 0.019;
+    float g = (hash(screenUv * vec2(854.0, 480.0) + frameSeed) - 0.5) * uGrain;
+    col = max(col + g, 0.0);
 
     gl_FragColor = vec4(col, 1.0);
   }
@@ -89,6 +85,9 @@ export const BACKGROUND_FLOOD_FRAG = /* glsl */ `
 
 export const WORD_PARTICLES_VERT = /* glsl */ `
   attribute vec3 aScatter;
+  attribute vec3 aShapeAI;
+  attribute vec3 aShapeCode;
+  attribute vec3 aShapeInvent;
   attribute float aEdge;
   attribute float aSeed;
 
@@ -96,73 +95,136 @@ export const WORD_PARTICLES_VERT = /* glsl */ `
   uniform float uForm;          // 0 = scattered, 1 = crisp طالٮ
   uniform float uPixelRatio;
   uniform float uWordScale;
+  uniform float uSculptScale;   // World scale for Scene 3 morphing shapes
   uniform float uPointBase;
-  uniform float uFlood;         // 0..1 shifts outer particles subtly with #3D5AFE rim
+  uniform float uFlood;
   uniform vec2 uDotLocal;       // dot world XY relative to word center
-  uniform float uMagnet;        // 0..1 gentle pull resonance during drag
+  uniform float uImpactFlash;   // 0..1 single crisp frame boost on drop
   uniform float uShockTime;     // >0 during shockwave ripple
-  uniform float uHoverBreath;   // 0..1 calm breathing post-drop
+  uniform float uHoverBreath;
+
+  // Scene 3 & 4 continuous scroll morph uniforms
+  uniform float uSculptMix;     // 0 = Scene 2 «طالٮ», 1 = Scene 3 sculpture
+  uniform float uMorphPhase;    // 0 = AI, 1 = Code, 2 = Invent
+  uniform float uFallScatter;   // 0..1 vertical camera-fall disperse into Scene 4
 
   varying float vAlpha;
   varying float vBlueTint;
   varying float vSpark;
 
-  void main() {
-    // Stagger particle arrival based on seed + edge priority so word condenses organically
-    float delay = (1.0 - aEdge) * 0.22 + aSeed * 0.24;
-    float localForm = clamp((uForm * 1.46 - delay) / 1.0, 0.0, 1.0);
-    // Quintic ease-out for silky cinema snap without overshoot jitter
-    float inv = 1.0 - localForm;
-    float ease = 1.0 - inv * inv * inv * inv * inv;
+  mat2 rot2(float a) {
+    float s = sin(a);
+    float c = cos(a);
+    return mat2(c, -s, s, c);
+  }
 
-    vec3 target = position * uWordScale;
+  void main() {
+    // ------------------------------------------------------------------
+    // 1. Scene 2 «طالٮ» position (100% identical to Phase 1 v2 when uSculptMix == 0)
+    // ------------------------------------------------------------------
+    float delay = (1.0 - aEdge) * 0.16 + aSeed * 0.20;
+    float localForm = clamp((uForm * 1.38 - delay) / 1.0, 0.0, 1.0);
+    float inv = 1.0 - localForm;
+    float ease = 1.0 - inv * inv * inv * inv;
+    float overshoot = sin(localForm * 3.14159265) * pow(localForm, 3.0) * 0.045;
+
+    vec3 target = position * uWordScale * (1.0 + overshoot * 0.35);
     vec3 start = aScatter * uWordScale;
 
-    // Gentle swirl arc along the approach vector
-    float arc = sin(ease * 3.14159265) * (0.28 + aSeed * 0.35);
-    vec3 pos = mix(start, target, ease);
-    pos.z += arc * (aSeed - 0.35) * uWordScale * 0.55;
-    pos.x += sin(aSeed * 12.7) * arc * uWordScale * 0.06;
+    float arc = sin(ease * 3.14159265) * (0.24 + aSeed * 0.3);
+    vec3 wordPos = mix(start, target, ease);
+    wordPos.z += arc * (aSeed - 0.35) * uWordScale * 0.42;
 
-    // Subtle living drift once formed (halted cleanly during 120ms freeze via frozen uTime)
-    float settle = smoothstep(0.65, 1.0, ease);
-    float microAmp = (0.0022 + (1.0 - aEdge) * 0.0028) * uWordScale * (0.55 + 0.45 * uHoverBreath);
-    pos.x += sin(uTime * 1.15 + aSeed * 42.0) * microAmp * settle;
-    pos.y += cos(uTime * 0.95 + aSeed * 31.7) * microAmp * settle;
-    pos.z += sin(uTime * 0.72 + aSeed * 19.3) * microAmp * 2.2 * settle;
+    float settle = smoothstep(0.7, 1.0, ease);
+    float microAmp = (0.0018 + (1.0 - aEdge) * 0.0022) * uWordScale * (0.5 + 0.5 * uHoverBreath);
+    wordPos.x += sin(uTime * 1.15 + aSeed * 42.0) * microAmp * settle;
+    wordPos.y += cos(uTime * 0.92 + aSeed * 31.7) * microAmp * settle;
 
-    // Subtle magnetic anticipation near dot slot while dragging
-    vec2 toDot = uDotLocal - pos.xy;
-    float distDot = length(toDot);
-    float magnetInfluence = exp(-distDot * 1.65) * uMagnet;
-    pos.xy += normalize(toDot + vec2(0.0001)) * magnetInfluence * 0.045 * uWordScale;
-
-    // Shockwave radial impulse outward from exact dot position on drop
     float shockBoost = 0.0;
     if (uShockTime > 0.0) {
-      float waveRadius = uShockTime * 5.8;
-      float band = exp(-pow((distDot - waveRadius) / 0.42, 2.0));
-      float decay = exp(-uShockTime * 2.4);
-      vec2 dir = normalize(pos.xy - uDotLocal + vec2(0.0001));
-      pos.xy += dir * band * decay * 0.24 * uWordScale * (0.5 + aSeed * 0.6);
-      pos.z += band * decay * 0.45 * uWordScale;
+      vec2 toP = wordPos.xy - uDotLocal;
+      float distDot = length(toP);
+      float waveRadius = uShockTime * 5.9;
+      float band = exp(-pow((distDot - waveRadius) / 0.36, 2.0));
+      float decay = exp(-uShockTime * 2.5);
+      vec2 dir = normalize(toP + vec2(0.0001));
+      wordPos.xy += dir * band * decay * 0.22 * uWordScale * (0.5 + aSeed * 0.5);
+      wordPos.z += band * decay * 0.38 * uWordScale;
       shockBoost = band * decay;
+    }
+
+    // ------------------------------------------------------------------
+    // 2. Scene 3 continuous morphing shapes (AI -> Code -> Invent)
+    // ------------------------------------------------------------------
+    vec3 pos = wordPos;
+    float sculptBlue = 0.0;
+    float fallFade = 1.0;
+
+    if (uSculptMix > 0.001) {
+      vec3 aiP = aShapeAI;
+      aiP.xz = rot2(uTime * 0.28) * aiP.xz;
+
+      vec3 codeP = aShapeCode;
+      codeP.xz = rot2(sin(uTime * 0.55) * 0.24) * codeP.xz;
+      codeP.yz = rot2(cos(uTime * 0.42) * 0.08) * codeP.yz;
+
+      vec3 invP = aShapeInvent;
+      invP.xy = rot2(-uTime * 0.36) * invP.xy;
+      invP.xz = rot2(sin(uTime * 0.4) * 0.14) * invP.xz;
+
+      // Smooth morph blending with subtle curl-twist during transition!
+      float m01 = smoothstep(0.0, 1.0, clamp(uMorphPhase, 0.0, 1.0));
+      float m12 = smoothstep(0.0, 1.0, clamp(uMorphPhase - 1.0, 0.0, 1.0));
+
+      vec3 sculptP = mix(aiP, codeP, m01);
+      sculptP = mix(sculptP, invP, m12);
+
+      // Helical swirl strictly peaks mid-morph so particles flow organically into each shape
+      float swirl = (sin(m01 * 3.14159265) + sin(m12 * 3.14159265)) * 0.65;
+      sculptP.xy = rot2(swirl * (0.55 + aSeed * 0.65)) * sculptP.xy;
+      sculptP.z += swirl * (aSeed - 0.5) * 0.85;
+
+      sculptP *= uSculptScale;
+      sculptP.x += sin(uTime * 1.1 + aSeed * 37.0) * 0.018;
+      sculptP.y += cos(uTime * 0.9 + aSeed * 29.0) * 0.018;
+
+      // Also apply swirl bridge between Scene 2 «طالٮ» and Scene 3 AI
+      float bridgeSwirl = sin(uSculptMix * 3.14159265);
+      pos = mix(wordPos, sculptP, uSculptMix);
+      pos.z += bridgeSwirl * (aSeed - 0.5) * 1.8;
+      pos.y += bridgeSwirl * sin(aSeed * 19.0) * 0.45;
+
+      // Electric blue accents light up outer morph edges & transitions
+      sculptBlue = uSculptMix * (0.28 + swirl * 0.35 + smoothstep(0.75, 1.35, length(sculptP.xy / max(0.1, uSculptScale))) * 0.45);
+    }
+
+    // ------------------------------------------------------------------
+    // 3. Camera Fall (Scene 3 -> Scene 4): gear disperses & streams upward past lens
+    // ------------------------------------------------------------------
+    if (uFallScatter > 0.001) {
+      float f = uFallScatter * uFallScatter;
+      pos.y += f * (2.6 + aSeed * 5.8);
+      pos.x += (aSeed - 0.5) * f * 4.2;
+      pos.z += (fract(aSeed * 7.3) - 0.3) * f * 3.2;
+      fallFade = 1.0 - smoothstep(0.12, 0.88, uFallScatter);
     }
 
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPos;
 
-    // Keep outline particles finer & crisper, interior softly luminous
-    float sizeFactor = mix(1.08, 0.88, aEdge) + shockBoost * 0.72 + magnetInfluence * 0.22;
-    float distanceAtten = 6.2 / max(1.2, -mvPos.z);
-    gl_PointSize = clamp(uPointBase * sizeFactor * uPixelRatio * distanceAtten, 1.35, 9.0);
+    // Gentle camera-near fade when diving through the dot in Scene 2 -> 3
+    float nearFade = mix(smoothstep(0.25, 1.65, -mvPos.z), 1.0, uSculptMix);
 
-    float twinkle = 0.88 + 0.12 * sin(uTime * (1.8 + aSeed * 2.6) + aSeed * 50.0);
-    vAlpha = smoothstep(0.02, 0.35, localForm) * twinkle * mix(0.76, 1.0, aEdge);
-    // Tint outer fringe subtly electric blue as colour floods in; inner glyphs remain pure #F5F7FF
-    float outerDist = smoothstep(0.18 * uWordScale, 0.56 * uWordScale, length(position.xy * uWordScale));
-    vBlueTint = clamp((shockBoost * 0.92 + uFlood * (0.28 + outerDist * 0.32) * (1.0 - aEdge * 0.65)), 0.0, 0.78);
-    vSpark = shockBoost;
+    float sizeFactor = mix(1.06, 0.94, aEdge) + shockBoost * 0.55 + uImpactFlash * 0.28 + uSculptMix * 0.14;
+    float distanceAtten = 6.2 / max(1.2, -mvPos.z);
+    gl_PointSize = clamp(uPointBase * sizeFactor * uPixelRatio * distanceAtten, 1.8, 9.5);
+
+    float twinkle = 0.90 + 0.10 * sin(uTime * (1.7 + aSeed * 2.1) + aSeed * 50.0);
+    vAlpha = smoothstep(0.02, 0.28, localForm) * twinkle * mix(0.84, 1.0, aEdge) * nearFade * fallFade;
+    float outerDist = smoothstep(0.22 * uWordScale, 0.55 * uWordScale, length(position.xy * uWordScale));
+    float baseBlue = clamp(shockBoost * 0.85 + uFlood * outerDist * (0.28 - aEdge * 0.14), 0.0, 0.65);
+    vBlueTint = clamp(max(baseBlue, sculptBlue), 0.0, 0.72);
+    vSpark = max(shockBoost * 0.8, uImpactFlash * 0.95);
   }
 `;
 
@@ -178,12 +240,14 @@ export const WORD_PARTICLES_FRAG = /* glsl */ `
     float r = length(c);
     if (r > 0.5) discard;
 
-    float core = smoothstep(0.5, 0.08, r);
-    float bright = pow(core, 1.55);
+    // Crisp luminous dot with soft built-in micro-halo (no UnrealBloomPass needed!)
+    float core = smoothstep(0.32, 0.06, r);
+    float halo = exp(-r * 6.5) * 0.45;
+    float a = clamp(core * 0.88 + halo, 0.0, 1.0) * vAlpha;
     vec3 col = mix(uWhite, uBlue, vBlueTint);
-    col += uWhite * vSpark * 0.55;
+    col = mix(col, vec3(1.0), vSpark * 0.35);
 
-    gl_FragColor = vec4(col, bright * vAlpha);
+    gl_FragColor = vec4(col, a);
   }
 `;
 
@@ -201,18 +265,16 @@ export const DUST_VERT = /* glsl */ `
 
   void main() {
     vec3 pos = position;
-    pos.x += sin(uTime * (0.08 + aSeed * 0.14) + aSeed * 31.0) * 0.25;
-    pos.y += cos(uTime * (0.07 + aSeed * 0.12) + aSeed * 27.0) * 0.22;
-    pos.z += sin(uTime * 0.09 + aSeed * 15.0) * 0.3;
+    pos.x += sin(uTime * (0.08 + aSeed * 0.12) + aSeed * 31.0) * 0.22;
+    pos.y += cos(uTime * (0.06 + aSeed * 0.10) + aSeed * 27.0) * 0.18;
 
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPos;
-    gl_PointSize = clamp(aSize * uPixelRatio * (6.0 / max(1.5, -mvPos.z)), 1.0, 6.0);
+    gl_PointSize = clamp(aSize * uPixelRatio * (6.0 / max(1.5, -mvPos.z)), 1.2, 5.5);
 
-    float depthFade = smoothstep(-14.0, -2.2, pos.z);
-    float blueRatio = uFlood * (0.45 + 0.5 * aSeed);
-    vColor = mix(uWhite, uBlue, blueRatio);
-    vAlpha = uReveal * (0.14 + 0.36 * uFlood) * depthFade * (0.45 + 0.55 * sin(uTime * 0.9 + aSeed * 40.0));
+    float depthFade = smoothstep(-12.5, -2.2, pos.z);
+    vColor = mix(uWhite, uBlue, uFlood * (0.45 + 0.5 * aSeed));
+    vAlpha = uReveal * (0.12 + 0.32 * uFlood) * depthFade * (0.5 + 0.5 * sin(uTime * 0.9 + aSeed * 40.0));
   }
 `;
 
@@ -222,7 +284,7 @@ export const DUST_FRAG = /* glsl */ `
   void main() {
     float r = length(gl_PointCoord - 0.5);
     if (r > 0.5) discard;
-    float a = pow(smoothstep(0.5, 0.0, r), 1.8) * vAlpha;
+    float a = exp(-r * r * 14.0) * vAlpha;
     gl_FragColor = vec4(vColor, a);
   }
 `;
@@ -236,8 +298,8 @@ export const SHOCKWAVE_VERT = /* glsl */ `
 `;
 
 export const SHOCKWAVE_FRAG = /* glsl */ `
-  uniform float uProgress; // 0..1
-  uniform float uActive;   // 0 or 1
+  uniform float uProgress;
+  uniform float uActive;
   uniform vec3 uBlue;
   uniform vec3 uWhite;
   varying vec2 vUv;
@@ -245,26 +307,26 @@ export const SHOCKWAVE_FRAG = /* glsl */ `
   void main() {
     if (uActive < 0.001) discard;
     vec2 p = vUv - 0.5;
-    float dist = length(p) * 2.0; // 0..1 at plane edges
+    float dist = length(p) * 2.0;
 
-    // Primary crisp expanding shock ring + subtle secondary harmonic echo
     float r1 = uProgress * 1.05;
-    float w1 = mix(0.022, 0.09, uProgress);
+    float w1 = mix(0.014, 0.068, uProgress);
     float ring1 = exp(-pow((dist - r1) / w1, 2.0));
 
-    float r2 = max(0.0, uProgress - 0.14) * 1.05;
-    float ring2 = exp(-pow((dist - r2) / (w1 * 0.65), 2.0)) * 0.42;
+    float r2 = max(0.0, uProgress - 0.12) * 1.05;
+    float ring2 = exp(-pow((dist - r2) / (w1 * 0.55), 2.0)) * 0.36;
 
-    float fade = (1.0 - smoothstep(0.18, 1.0, uProgress));
+    float fade = 1.0 - smoothstep(0.16, 1.0, uProgress);
     float intensity = (ring1 + ring2) * fade * uActive;
-    if (intensity < 0.003) discard;
+    if (intensity < 0.004) discard;
 
-    // Electric blue trail + razor white crest (zero #FFB547 in shockwave!)
-    vec3 col = mix(uBlue, uWhite, smoothstep(0.25, 0.95, ring1));
-    gl_FragColor = vec4(col * intensity * 1.45, clamp(intensity, 0.0, 1.0));
+    vec3 col = mix(uBlue, uWhite, smoothstep(0.28, 0.94, ring1));
+    gl_FragColor = vec4(col, clamp(intensity * 0.95, 0.0, 1.0));
   }
 `;
 
+// Hero point: NormalBlending premultiplied-feel glow so #FFB547 stays rich molten amber
+// EVEN directly on top of electric blue #3D5AFE! Zero white blowout, zero lavender shift.
 export const HERO_POINT_VERT = /* glsl */ `
   varying vec2 vUv;
   void main() {
@@ -274,52 +336,56 @@ export const HERO_POINT_VERT = /* glsl */ `
 `;
 
 export const HERO_POINT_FRAG = /* glsl */ `
-  uniform float uIntensity;   // 0..1 ignition / brightness
-  uniform float uPulse;       // subtle breathing
-  uniform float uLoaderSpin;  // subtle precision loader arc before ready
-  uniform float uLoaderAmt;   // 1 during loading, 0 once ignited
-  uniform float uScaleCore;   // slight squash/swell on grab/impact
-  uniform vec3 uPointColor;   // #FFB547 in linear space
-  uniform vec3 uCoreHot;      // Warm bright core derived from #FFB547
+  uniform float uIntensity;
+  uniform float uPulse;
+  uniform float uLoaderSpin;
+  uniform float uLoaderAmt;
+  uniform float uScaleCore;
+  uniform float uStreak;     // horizontal flare strength on beat/ignition
+  uniform vec3 uPointColor;  // exact #FFB547 sRGB
+  uniform vec3 uAmberDeep;   // rich deep amber rim #E8820C sRGB
+  uniform vec3 uCoreWarm;    // warm gold core #FFD98A sRGB (NOT white!)
   varying vec2 vUv;
 
   void main() {
     vec2 p = (vUv - 0.5) * 2.0; // [-1, 1]
     float r = length(p);
 
-    // Crisp physical dot core (matches the dot of ب cleanly when seated)
-    float coreR = 0.088 * uScaleCore * (1.0 + uPulse * 0.08);
-    float core = 1.0 - smoothstep(coreR * 0.62, coreR, r);
+    // Crisp jewel-sized physical dot core matching Alexandria's ب dot proportion
+    float coreR = 0.072 * uScaleCore * (1.0 + uPulse * 0.06);
+    float core = 1.0 - smoothstep(coreR * 0.68, coreR, r);
 
-    // Soft cinema halo tightly around the point (amber #FFB547)
-    float haloInner = exp(-r * 6.5) * 0.78;
-    float haloOuter = exp(-r * 2.65) * 0.24 * (1.0 + uPulse * 0.14);
+    // One cheap analytical two-falloff amber halo
+    float haloTight = exp(-r * 9.5) * 0.72;
+    float haloWide = exp(-r * 3.8) * 0.22 * (1.0 + uPulse * 0.14);
 
-    // Subtle anamorphic micro-streak strictly horizontal on intense ignition/impact
-    float streak = exp(-abs(p.y) * 42.0) * exp(-abs(p.x) * 3.4) * 0.22 * uScaleCore;
+    // Controlled horizontal anamorphic spark streak during ignition/whip/impact
+    float streak = exp(-abs(p.y) * 52.0) * exp(-abs(p.x) * 2.8) * uStreak * 0.68;
 
-    // Loader arc: single delicate rotating light-sweep around the SAME point
+    // Loader arc rotating smoothly around the SAME single point
     float arc = 0.0;
     if (uLoaderAmt > 0.01) {
-      float ringBand = exp(-pow((r - 0.22) / 0.014, 2.0));
+      float ringBand = exp(-pow((r - 0.21) / 0.012, 2.0));
       float ang = atan(p.y, p.x);
       float sweep = smoothstep(0.1, 1.0, sin(ang - uLoaderSpin) * 0.5 + 0.5);
-      arc = ringBand * sweep * 0.68 * uLoaderAmt;
+      arc = ringBand * sweep * 0.72 * uLoaderAmt;
     }
 
-    vec3 col = vec3(0.0);
-    col += uPointColor * (haloInner + haloOuter + streak + arc);
-    col += mix(uPointColor, uCoreHot, 0.72) * core * 1.18;
+    float haloAlpha = clamp((haloTight + haloWide + streak + arc) * uIntensity, 0.0, 1.0);
+    float alpha = clamp(max(core * uIntensity, haloAlpha), 0.0, 1.0);
+    if (alpha < 0.003) discard;
 
-    float alpha = clamp((core + haloInner + haloOuter + streak + arc) * uIntensity, 0.0, 1.0);
-    if (alpha < 0.002) discard;
+    // Pure rich amber glow outer -> #FFB547 mid -> warm gold inner core (never bleached white!)
+    vec3 glowCol = mix(uAmberDeep, uPointColor, clamp(haloTight * 1.35 + streak, 0.0, 1.0));
+    vec3 coreCol = mix(uPointColor, uCoreWarm, smoothstep(coreR, 0.0, r) * 0.75);
+    vec3 col = mix(glowCol, coreCol, clamp(core, 0.0, 1.0));
 
-    gl_FragColor = vec4(col * uIntensity, alpha);
+    gl_FragColor = vec4(col, alpha);
   }
 `;
 
 export const TRAIL_VERT = /* glsl */ `
-  attribute float aLife; // 1 = newest near point, 0 = oldest faded
+  attribute float aLife;
   uniform float uPixelRatio;
   uniform float uPointSize;
   varying float vLife;
@@ -328,7 +394,7 @@ export const TRAIL_VERT = /* glsl */ `
     vLife = aLife;
     vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * mvPos;
-    gl_PointSize = clamp(uPointSize * mix(0.22, 1.0, aLife) * uPixelRatio * (6.0 / max(1.2, -mvPos.z)), 1.0, 26.0);
+    gl_PointSize = clamp(uPointSize * mix(0.24, 1.0, aLife) * uPixelRatio * (6.0 / max(1.2, -mvPos.z)), 1.2, 24.0);
   }
 `;
 
@@ -340,63 +406,91 @@ export const TRAIL_FRAG = /* glsl */ `
   void main() {
     float r = length(gl_PointCoord - 0.5);
     if (r > 0.5) discard;
-    float falloff = pow(smoothstep(0.5, 0.0, r), 2.1);
-    float a = falloff * pow(vLife, 1.75) * 0.58 * uGlobalAlpha;
-    if (a < 0.003) discard;
-    gl_FragColor = vec4(uPointColor * (0.85 + 0.35 * vLife), a);
+    float falloff = exp(-r * r * 14.0);
+    float a = falloff * pow(vLife, 1.65) * 0.72 * uGlobalAlpha;
+    if (a < 0.004) discard;
+    gl_FragColor = vec4(uPointColor, a);
   }
 `;
 
-// Post-processing film grain + subtle optical vignette + transient chromatic impulse on drop
-export const FILM_POST_SHADER = {
-  uniforms: {
-    tDiffuse: { value: null },
-    uTime: { value: 0 },
-    uGrain: { value: 0.032 },
-    uVignette: { value: 0.34 },
-    uAberration: { value: 0.0 },
-  },
-  vertexShader: /* glsl */ `
-    varying vec2 vUv;
-    void main() {
-      vUv = uv;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `,
-  fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse;
-    uniform float uTime;
-    uniform float uGrain;
-    uniform float uVignette;
-    uniform float uAberration;
-    varying vec2 vUv;
+// Lightweight Fresnel glass sphere shader (zero MeshPhysicalMaterial transmission pass -> locked 60fps!)
+export const GLASS_SPHERE_VERT = /* glsl */ `
+  varying vec3 vNormalView;
+  varying vec3 vViewDir;
+  void main() {
+    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+    vNormalView = normalize(normalMatrix * normal);
+    vViewDir = normalize(-mvPos.xyz);
+    gl_Position = projectionMatrix * mvPos;
+  }
+`;
 
-    float rand(vec2 co) {
-      return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453);
-    }
+export const GLASS_SPHERE_FRAG = /* glsl */ `
+  uniform vec3 uWhite;    // #F5F7FF
+  uniform vec3 uBlue;     // #3D5AFE
+  uniform float uOpacity; // global scene reveal/collapse
+  uniform float uFocus;   // 0..1 hover/focus emphasis
+  uniform float uDim;     // 0..1 dims non-focused siblings when one panel is open
+  varying vec3 vNormalView;
+  varying vec3 vViewDir;
 
-    void main() {
-      vec2 dir = vUv - 0.5;
-      vec3 col;
-      if (uAberration > 0.0001) {
-        vec2 off = dir * uAberration;
-        col.r = texture2D(tDiffuse, vUv + off).r;
-        col.g = texture2D(tDiffuse, vUv).g;
-        col.b = texture2D(tDiffuse, vUv - off).b;
-      } else {
-        col = texture2D(tDiffuse, vUv).rgb;
-      }
+  void main() {
+    vec3 N = normalize(vNormalView);
+    vec3 V = normalize(vViewDir);
+    float ndv = max(dot(N, V), 0.0);
+    float fresnel = pow(1.0 - ndv, 2.75);
 
-      // Monochromatic subtle 35mm film grain (quantized time for cinematic shutter feel)
-      float frameSeed = floor(uTime * 24.0) * 0.017;
-      float g = (rand(vUv * vec2(1024.0, 576.0) + frameSeed) - 0.5) * uGrain;
-      col += g;
+    // Dual crisp studio specular reflections (pure cold white + subtle blue bounce)
+    vec3 L1 = normalize(vec3(0.55, 0.72, 0.85));
+    vec3 H1 = normalize(L1 + V);
+    float spec1 = pow(max(dot(N, H1), 0.0), 42.0) * 0.92;
 
-      // Subtle optical edge vignette preserving pure black floor
-      float vig = 1.0 - smoothstep(0.45, 1.05, length(dir * vec2(1.18, 1.08)));
-      col *= mix(1.0 - uVignette, 1.0, vig);
+    vec3 L2 = normalize(vec3(-0.65, -0.42, 0.6));
+    vec3 H2 = normalize(L2 + V);
+    float spec2 = pow(max(dot(N, H2), 0.0), 18.0) * 0.28;
 
-      gl_FragColor = vec4(max(col, 0.0), 1.0);
-    }
-  `,
-};
+    vec3 rimCol = mix(uBlue, uWhite, 0.42 + uFocus * 0.4);
+    vec3 col = mix(vec3(0.02, 0.04, 0.14), rimCol, fresnel * (0.85 + uFocus * 0.35));
+    col += uWhite * spec1 + uBlue * spec2;
+
+    float baseAlpha = (0.14 + fresnel * 0.68 + spec1 * 0.72 + uFocus * 0.18) * uOpacity;
+    float finalAlpha = baseAlpha * mix(1.0, 0.32, uDim);
+    if (finalAlpha < 0.004) discard;
+    gl_FragColor = vec4(col, clamp(finalAlpha, 0.0, 0.94));
+  }
+`;
+
+// Mini internal particle motif inside each project glass sphere
+export const MOTIF_PARTICLES_VERT = /* glsl */ `
+  uniform float uPixelRatio;
+  uniform float uPointSize;
+  uniform float uOpacity;
+  uniform float uTime;
+  varying float vSeed;
+
+  void main() {
+    vSeed = fract(sin(dot(position.xy, vec2(12.9898, 78.233))) * 43758.5453);
+    vec3 pos = position;
+    pos.y += sin(uTime * 1.4 + vSeed * 20.0) * 0.025;
+    vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
+    gl_Position = projectionMatrix * mvPos;
+    gl_PointSize = clamp(uPointSize * uPixelRatio * (11.0 / max(2.2, -mvPos.z)), 1.6, 6.2);
+  }
+`;
+
+export const MOTIF_PARTICLES_FRAG = /* glsl */ `
+  uniform vec3 uWhite;
+  uniform vec3 uBlue;
+  uniform float uOpacity;
+  uniform float uFocus;
+  uniform float uDim;
+  varying float vSeed;
+
+  void main() {
+    float r = length(gl_PointCoord - 0.5);
+    if (r > 0.5) discard;
+    float a = exp(-r * r * 14.0) * uOpacity * mix(1.0, 0.25, uDim) * (0.65 + 0.35 * uFocus);
+    vec3 col = mix(uBlue, uWhite, 0.52 + vSeed * 0.45);
+    gl_FragColor = vec4(col, a);
+  }
+`;
