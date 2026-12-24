@@ -1,0 +1,507 @@
+/* ==========================================================================
+   Design tokens — strictly matching DESIGN.md
+   Palette: pure black, cold white #F5F7FF, electric blue #3D5AFE,
+   warm #FFB547 strictly on the point only.
+   ========================================================================== */
+:root {
+  --bg: #000000;
+  --white: #F5F7FF;
+  --blue: #3D5AFE;
+  --point: #FFB547; /* Reserved strictly for the point of light */
+  --font-display: 'Alexandria', 'Vazirmatn', system-ui, sans-serif;
+  --font-body: 'Vazirmatn', system-ui, sans-serif;
+  --safe-top: max(22px, env(safe-area-inset-top));
+  --safe-side: max(24px, env(safe-area-inset-left));
+  --safe-bottom: max(24px, env(safe-area-inset-bottom));
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--white);
+  font-family: var(--font-body);
+  direction: rtl;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Scroll locked strictly until the dot drops */
+body.is-scroll-locked,
+html.is-scroll-locked {
+  overflow: hidden !important;
+  height: 100svh;
+  touch-action: none;
+}
+
+/* Hide default OS cursor on fine pointers while point leads */
+@media (hover: hover) and (pointer: fine) {
+  body.has-custom-cursor,
+  body.has-custom-cursor button,
+  body.has-custom-cursor a {
+    cursor: none;
+  }
+}
+
+/* Fullscreen WebGL stage */
+#stage {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  background: var(--bg);
+  z-index: 1;
+  touch-action: none;
+}
+
+/* Overlay layer */
+.stage-overlay {
+  position: relative;
+  width: 100%;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.scene-layer {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 10;
+}
+
+/* Minimal top controls (never #FFB547) */
+.hud {
+  position: fixed;
+  top: var(--safe-top);
+  left: var(--safe-side);
+  right: var(--safe-side);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  z-index: 40;
+  pointer-events: none;
+}
+
+.hud-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 1px solid rgba(245, 247, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.32);
+  color: rgba(245, 247, 255, 0.72);
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  font-weight: 400;
+  letter-spacing: 0;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: color 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    background 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.5s ease;
+  opacity: 0;
+}
+
+body.is-ready .hud-btn {
+  opacity: 1;
+}
+
+.hud-btn:hover,
+.hud-btn:focus-visible {
+  color: var(--white);
+  border-color: rgba(245, 247, 255, 0.48);
+  background: rgba(61, 90, 254, 0.12);
+  outline: none;
+}
+
+.hud-btn:focus-visible {
+  box-shadow: 0 0 0 2px rgba(61, 90, 254, 0.55);
+}
+
+.hud-skip.is-hidden {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* Sound bars micro-visual */
+.sound-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 11px;
+}
+
+.sound-bars i {
+  display: block;
+  width: 1.5px;
+  height: 3px;
+  background: currentColor;
+  border-radius: 1px;
+  transition: height 0.25s ease;
+}
+
+.sound-bars i:nth-child(2) {
+  height: 5px;
+}
+
+.sound-bars i:nth-child(3) {
+  height: 3px;
+}
+
+.hud-sound[aria-pressed='true'] {
+  color: var(--white);
+  border-color: rgba(61, 90, 254, 0.55);
+}
+
+.hud-sound[aria-pressed='true'] .sound-bars i:nth-child(1) {
+  animation: eqBar 0.7s ease-in-out infinite alternate;
+}
+
+.hud-sound[aria-pressed='true'] .sound-bars i:nth-child(2) {
+  animation: eqBar 0.55s ease-in-out 0.18s infinite alternate;
+}
+
+.hud-sound[aria-pressed='true'] .sound-bars i:nth-child(3) {
+  animation: eqBar 0.65s ease-in-out 0.34s infinite alternate;
+}
+
+@keyframes eqBar {
+  from { height: 3px; }
+  to { height: 11px; }
+}
+
+/* Typography — Film title scale, clean masks (whole phrase, never split Persian words) */
+.title-line {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(92vw, 1100px);
+  text-align: center;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(2.1rem, 6.2vw, 5.2rem);
+  line-height: 1.38;
+  color: var(--white);
+  text-shadow: 0 0 28px rgba(245, 247, 255, 0.18);
+  pointer-events: none;
+  visibility: hidden;
+  will-change: transform, opacity, filter;
+}
+
+#line-greeting {
+  /* Positioned slightly above the ignited point for optical balance */
+  top: 47%;
+}
+
+#line-name {
+  top: 48%;
+  font-weight: 600;
+  font-size: clamp(2rem, 5.8vw, 4.8rem);
+}
+
+.subtitle-line {
+  position: fixed;
+  left: 50%;
+  top: 24%;
+  transform: translate(-50%, -50%);
+  width: min(90vw, 820px);
+  text-align: center;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: clamp(1.2rem, 2.7vw, 2.05rem);
+  line-height: 1.5;
+  color: rgba(245, 247, 255, 0.9);
+  letter-spacing: 0;
+  pointer-events: none;
+  visibility: hidden;
+  will-change: transform, opacity, filter;
+}
+
+.title-mask {
+  display: inline-block;
+  overflow: hidden;
+  padding: 0.18em 0.16em 0.24em; /* Generous room for Persian ascenders/descenders and dots */
+  vertical-align: middle;
+}
+
+.title-text {
+  display: inline-block;
+  will-change: transform, opacity, clip-path, filter;
+}
+
+/* Missing dot target ring (cold white hairline only) */
+.dot-slot-ring {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 44px;
+  height: 44px;
+  margin-left: -22px;
+  margin-top: -22px;
+  border-radius: 50%;
+  border: 1px dashed rgba(245, 247, 255, 0.34);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(-999px, -999px, 0) scale(1);
+  will-change: transform, opacity;
+  z-index: 12;
+}
+
+.dot-slot-inner {
+  position: absolute;
+  inset: 7px;
+  border-radius: 50%;
+  border: 1px solid rgba(245, 247, 255, 0.16);
+}
+
+/* Guide arc connecting idle point to slot */
+.drag-guide {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 11;
+}
+
+/* Drag prompt */
+.drag-prompt {
+  position: fixed;
+  left: 50%;
+  bottom: clamp(54px, 11vh, 108px);
+  transform: translateX(-50%);
+  text-align: center;
+  width: min(90vw, 480px);
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform, opacity, filter;
+  z-index: 14;
+}
+
+.drag-prompt-text {
+  display: inline-block;
+  font-family: var(--font-body);
+  font-size: clamp(0.95rem, 1.4vw, 1.15rem);
+  font-weight: 400;
+  color: rgba(245, 247, 255, 0.84);
+  text-shadow: 0 0 18px rgba(61, 90, 254, 0.25);
+}
+
+/* Invisible interactive drag/keyboard handle tracking the point */
+.point-handle {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 96px;
+  height: 96px;
+  margin-left: -48px;
+  margin-top: -48px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  pointer-events: none;
+  touch-action: none;
+  z-index: 25;
+  transform: translate3d(-999px, -999px, 0);
+}
+
+.point-handle.is-active {
+  pointer-events: auto;
+  cursor: grab;
+}
+
+.point-handle.is-dragging {
+  cursor: grabbing;
+}
+
+.point-handle:focus-visible {
+  outline: 1.5px solid rgba(245, 247, 255, 0.72);
+  outline-offset: -12px;
+}
+
+/* Post-drop subtle scroll cue */
+.scroll-cue {
+  position: fixed;
+  left: 50%;
+  bottom: var(--safe-bottom);
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 15;
+  will-change: transform, opacity;
+}
+
+.scroll-cue-text {
+  font-family: var(--font-body);
+  font-size: 12px;
+  color: rgba(245, 247, 255, 0.62);
+}
+
+.scroll-cue-line {
+  width: 1px;
+  height: 36px;
+  background: linear-gradient(to bottom, rgba(245, 247, 255, 0.65), rgba(61, 90, 254, 0));
+  transform-origin: top center;
+  animation: scrollPulse 2s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+@keyframes scrollPulse {
+  0% { transform: scaleY(0.2); opacity: 0.25; }
+  45% { transform: scaleY(1); opacity: 0.9; }
+  100% { transform: scaleY(0.15); opacity: 0; transform-origin: bottom center; }
+}
+
+/* Scroll spacer unlocked after drop (Phase 1 subtle depth scroll) */
+.scroll-track {
+  height: 0;
+  width: 100%;
+  pointer-events: none;
+}
+
+body.is-scroll-unlocked .scroll-track {
+  height: 150vh;
+}
+
+/* Subtle precision cursor ring when pointer is over controls or after dot is seated */
+.cursor-echo {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 26px;
+  height: 26px;
+  margin-left: -13px;
+  margin-top: -13px;
+  border-radius: 50%;
+  border: 1px solid rgba(245, 247, 255, 0.38);
+  pointer-events: none;
+  opacity: 0;
+  z-index: 50;
+  transform: translate3d(-999px, -999px, 0) scale(0.8);
+  transition: opacity 0.28s ease, width 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+    margin 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.25s ease;
+  will-change: transform, opacity;
+}
+
+.cursor-echo.is-visible {
+  opacity: 1;
+}
+
+.cursor-echo.is-hover-ui {
+  width: 40px;
+  height: 40px;
+  margin-left: -20px;
+  margin-top: -20px;
+  border-color: rgba(245, 247, 255, 0.78);
+}
+
+/* Fallback word (WebGL disabled only — hidden normally) */
+.fallback-word {
+  position: fixed;
+  left: 50%;
+  top: 49%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  opacity: 0;
+  z-index: 5;
+}
+
+.fallback-glyphs {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(4.2rem, 15vw, 11rem);
+  color: var(--white);
+  line-height: 1.2;
+}
+
+body.no-webgl .fallback-word {
+  opacity: 1;
+}
+
+/* Screen-reader only */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Mobile refinements */
+@media (max-width: 767px) {
+  .hud {
+    top: max(14px, env(safe-area-inset-top));
+    left: max(14px, env(safe-area-inset-left));
+    right: max(14px, env(safe-area-inset-right));
+  }
+
+  .hud-btn {
+    padding: 7px 11px;
+    font-size: 11.5px;
+  }
+
+  .subtitle-line {
+    top: 29%;
+    font-size: clamp(1.1rem, 4.6vw, 1.55rem);
+  }
+
+  .drag-prompt {
+    bottom: max(54px, env(safe-area-inset-bottom) + 34px);
+  }
+
+  .point-handle {
+    width: 120px;
+    height: 120px;
+    margin-left: -60px;
+    margin-top: -60px;
+  }
+
+  .dot-slot-ring {
+    width: 38px;
+    height: 38px;
+    margin-left: -19px;
+    margin-top: -19px;
+  }
+
+  .cursor-echo {
+    display: none;
+  }
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .scroll-cue-line,
+  .hud-sound[aria-pressed='true'] .sound-bars i {
+    animation: none !important;
+  }
+}
