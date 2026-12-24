@@ -3,12 +3,12 @@
 //   Scenes 1–2: ignition -> «طالٮ» -> pointer drag -> drop
 //   Scene 3:    dot dive -> pan right -> AI / Code / Invent morph
 //   Scene 4:    vertical camera fall -> loose words snap into hairline grid
-//   Scene 5:    pan left + pull far out -> #FFB547 sun + 4 orbiting Fresnel glass spheres
+//   Scene 5:    pan left + pull out -> "Every project is a question" (deep space + #FFB547 dot + «طالب» constellation)
 //   Scene 6:    everything collapses into the calm solitary dot
 
 import * as THREE from 'three';
-import { COLORS, WORLD, PROJECTS } from './config.js';
-import { buildAIShape, buildCodeShape, buildInventShape, buildProjectMotif } from './shapes.js';
+import { COLORS, WORLD } from './config.js';
+import { buildAIShape, buildCodeShape, buildInventShape } from './shapes.js';
 import {
   BACKGROUND_FLOOD_VERT,
   BACKGROUND_FLOOD_FRAG,
@@ -22,10 +22,6 @@ import {
   HERO_POINT_FRAG,
   TRAIL_VERT,
   TRAIL_FRAG,
-  GLASS_SPHERE_VERT,
-  GLASS_SPHERE_FRAG,
-  MOTIF_PARTICLES_VERT,
-  MOTIF_PARTICLES_FRAG,
 } from './shaders.js';
 
 function hexToSRGBVec3(hex) {
@@ -79,13 +75,10 @@ export class PortfolioStage {
       morphPhase: 0,
       fallScatter: 0,
       gridHorizonAlpha: 0,
-      // Scene 5 solar system controls
+      // Scene 5 "Every project is a question" controls
       s5Opacity: 0,
-      s5Collapse: 0, // 0 = full orbits, 1 = collapsed into the #FFB547 dot
-      orbitTime: 0,
-      orbitSpeedTarget: 1.0,
-      orbitSpeedCurrent: 1.0,
-      focusedProjectId: null,
+      s5Collapse: 0, // 0 = full constellation/questions, 1 = collapsed into the #FFB547 dot
+      s5Constellation: 0, // 0 = hidden, 1 = particle «طالٮ» formed after all 4 questions explored
     };
 
     this.pointWorld = new THREE.Vector3(0, 0, 0.25);
@@ -93,10 +86,9 @@ export class PortfolioStage {
     this.dotWorldTarget = new THREE.Vector3(0, 0, 0.2);
     this.restPointWorld = new THREE.Vector3(0.95, -0.95, 0.28);
     this.wordScale = 4.0;
+    this.s5ConstellationScale = 4.8;
     this.sculptScale = 1.45;
-    this.orbitScale = profile.isMobile ? 0.42 : 1.0;
     this.wordData = null;
-    this.planets = [];
 
     // Pre-allocated scratch math
     this._tmpVec = new THREE.Vector3();
@@ -239,98 +231,8 @@ export class PortfolioStage {
     this.gridLines.visible = false;
     this.scene.add(this.gridLines);
 
-    // 4. Scene 5 Solar System: 4 elliptical orbital hairline rings + 4 Fresnel glass spheres with unique particle motifs!
-    this.s5Group = new THREE.Group();
-    this.s5Group.position.set(WORLD.s5CenterX, WORLD.s5CenterY, 0);
-    this.s5Group.visible = false;
-    this.scene.add(this.s5Group);
-
-    this.sharedSphereGeo = new THREE.SphereGeometry(1, 24, 18);
-    this.orbitRingMat = new THREE.LineBasicMaterial({
-      color: new THREE.Color(COLORS.white),
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-    });
-
-    this.orbitRings = [];
-    for (const proj of PROJECTS) {
-      // Hairline orbit loop
-      const ringPts = [];
-      const segs = 72;
-      for (let k = 0; k < segs; k++) {
-        const a = (k / segs) * Math.PI * 2;
-        ringPts.push(
-          Math.cos(a) * proj.orbit.rx,
-          Math.sin(a) * proj.orbit.yAmp,
-          Math.sin(a) * proj.orbit.rz
-        );
-      }
-      const rGeo = new THREE.BufferGeometry();
-      rGeo.setAttribute('position', new THREE.Float32BufferAttribute(ringPts, 3));
-      const ring = new THREE.LineLoop(rGeo, this.orbitRingMat);
-      ring.renderOrder = 3;
-      this.s5Group.add(ring);
-      this.orbitRings.push(ring);
-
-      // Sphere container group (orbits around the #FFB547 sun)
-      const pGroup = new THREE.Group();
-      const glassMat = new THREE.ShaderMaterial({
-        uniforms: {
-          uWhite: { value: whiteVec },
-          uBlue: { value: blueVec },
-          uOpacity: { value: 0 },
-          uFocus: { value: 0 },
-          uDim: { value: 0 },
-        },
-        vertexShader: GLASS_SPHERE_VERT,
-        fragmentShader: GLASS_SPHERE_FRAG,
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.NormalBlending,
-      });
-      const sphereMesh = new THREE.Mesh(this.sharedSphereGeo, glassMat);
-      sphereMesh.renderOrder = 18;
-      pGroup.add(sphereMesh);
-
-      // Unique particle motif swirling inside this glass sphere (zero fake screenshots!)
-      const mArr = buildProjectMotif(proj.motif, this.profile.sphereParticles);
-      const mGeo = new THREE.BufferGeometry();
-      mGeo.setAttribute('position', new THREE.BufferAttribute(mArr, 3));
-      const mMat = new THREE.ShaderMaterial({
-        uniforms: {
-          uPixelRatio: { value: this.pixelRatio },
-          uPointSize: { value: this.profile.isMobile ? 4.4 : 4.8 },
-          uOpacity: { value: 0 },
-          uTime: { value: 0 },
-          uFocus: { value: 0 },
-          uDim: { value: 0 },
-          uWhite: { value: whiteVec },
-          uBlue: { value: blueVec },
-        },
-        vertexShader: MOTIF_PARTICLES_VERT,
-        fragmentShader: MOTIF_PARTICLES_FRAG,
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      });
-      const motifPoints = new THREE.Points(mGeo, mMat);
-      motifPoints.renderOrder = 17;
-      pGroup.add(motifPoints);
-
-      this.s5Group.add(pGroup);
-      this.planets.push({
-        project: proj,
-        group: pGroup,
-        sphereMesh,
-        glassMat,
-        motifPoints,
-        motifMat: mMat,
-        focusLerp: 0,
-        dimLerp: 0,
-        worldPos: new THREE.Vector3(),
-      });
-    }
+    // 4. Scene 5 reuses the existing hero #FFB547 dot, dust field, and canvas-sampled wordPoints
+    //    particle system (no orbiting spheres; «طالٮ» crystallizes in deep space once all 4 are explored).
 
     // 5. Shockwave plane
     this.shockMat = new THREE.ShaderMaterial({
@@ -490,7 +392,6 @@ export class PortfolioStage {
     this.dustMat.uniforms.uPixelRatio.value = this.pixelRatio;
     this.trailMat.uniforms.uPixelRatio.value = this.pixelRatio;
     if (this.wordMat) this.wordMat.uniforms.uPixelRatio.value = this.pixelRatio;
-    for (const pl of this.planets) pl.motifMat.uniforms.uPixelRatio.value = this.pixelRatio;
   }
 
   _updateWordLayout() {
@@ -501,10 +402,10 @@ export class PortfolioStage {
 
     const targetFrac = this.profile.isMobile ? 0.74 : Math.min(0.45, 5.0 / vW);
     this.wordScale = Math.min(vW * targetFrac, this.profile.isMobile ? 3.2 : 4.3);
+    this.s5ConstellationScale = this.profile.isMobile ? 3.6 : 5.0;
     this.sculptScale = this.profile.isMobile
       ? Math.min(vW * 0.30, 1.02)
       : Math.min(vH * 0.27, 1.48);
-    this.orbitScale = this.profile.isMobile ? 0.38 : 1.0;
 
     const yOffset = this.profile.isMobile ? 0.04 : -0.14;
     this.wordGroupPos.set(0, yOffset, 0);
@@ -534,6 +435,13 @@ export class PortfolioStage {
       THREE.MathUtils.clamp(ry, -vH * 0.28, vH * 0.24),
       0.28
     );
+  }
+
+  getS5ConstellationDotPos(out) {
+    if (!this.wordData) return out.set(WORLD.s5CenterX, WORLD.s5CenterY - 0.5, 0.2);
+    const cx = WORLD.s5CenterX + this.wordData.dotNormalized.x * this.s5ConstellationScale;
+    const cy = WORLD.s5CenterY - 0.08 + this.wordData.dotNormalized.y * this.s5ConstellationScale;
+    return out.set(cx, cy, 0.2);
   }
 
   worldToScreen(vec3, out) {
@@ -671,10 +579,39 @@ export class PortfolioStage {
     this.gridLines.visible = gridA > 0.005;
     if (this.gridLines.visible) this.gridMat.opacity = gridA;
 
-    // Hide word particles completely once past Scene 4 (saves GPU during Scene 5 & 6!)
+    // Word particles: Scenes 1–4 untouched, OR reused in Scene 5 constellation reward («طالٮ» + gold dot = «طالب»)
     if (this.wordPoints) {
-      this.wordPoints.visible = this.state.fallScatter < 0.99;
-      if (this.wordPoints.visible) {
+      const showConstellation = this.state.s5Constellation > 0.01 && this.state.s5Collapse < 0.99;
+      this.wordPoints.visible = this.state.fallScatter < 0.99 || showConstellation;
+      if (showConstellation) {
+        this.wordPoints.position.set(WORLD.s5CenterX, WORLD.s5CenterY - 0.08, 0);
+        this.wordMat.uniforms.uTime.value = this.state.time;
+        this.wordMat.uniforms.uForm.value = this.state.s5Constellation;
+        this.wordMat.uniforms.uWordScale.value = this.s5ConstellationScale;
+        if (this.wordData) {
+          this.wordMat.uniforms.uDotLocal.value.set(
+            this.wordData.dotNormalized.x * this.s5ConstellationScale,
+            this.wordData.dotNormalized.y * this.s5ConstellationScale
+          );
+        }
+        this.wordMat.uniforms.uFlood.value = 0.85 * this.state.s5Constellation * (1 - this.state.s5Collapse);
+        this.wordMat.uniforms.uImpactFlash.value = 0;
+        this.wordMat.uniforms.uShockTime.value = 0;
+        this.wordMat.uniforms.uHoverBreath.value = 0.85 * this.state.s5Constellation;
+        this.wordMat.uniforms.uSculptMix.value = 0;
+        this.wordMat.uniforms.uMorphPhase.value = 0;
+        this.wordMat.uniforms.uFallScatter.value = this.state.s5Collapse;
+      } else if (this.wordPoints.visible) {
+        if (this.state.scrollDrift < 0.01) {
+          this.wordPoints.position.copy(this.wordGroupPos);
+        }
+        this.wordMat.uniforms.uWordScale.value = this.wordScale;
+        if (this.wordData) {
+          this.wordMat.uniforms.uDotLocal.value.set(
+            this.wordData.dotNormalized.x * this.wordScale,
+            this.wordData.dotNormalized.y * this.wordScale
+          );
+        }
         this.wordMat.uniforms.uTime.value = this.state.time;
         this.wordMat.uniforms.uForm.value = this.state.wordForm;
         this.wordMat.uniforms.uFlood.value = this.state.flood;
@@ -684,57 +621,6 @@ export class PortfolioStage {
         this.wordMat.uniforms.uSculptMix.value = this.state.sculptMix;
         this.wordMat.uniforms.uMorphPhase.value = this.state.morphPhase;
         this.wordMat.uniforms.uFallScatter.value = this.state.fallScatter;
-      }
-    }
-
-    // Scene 5 solar system orbits + glass spheres + internal motifs
-    const s5Op = this.state.s5Opacity;
-    const collapse = this.state.s5Collapse;
-    this.s5Group.visible = s5Op > 0.01 && collapse < 0.99;
-    if (this.s5Group.visible) {
-      // Smoothly damp orbit speed (slows down on hover/tap/focus!)
-      const targetSpd = this.profile.reducedMotion
-        ? 0.08
-        : (this.state.focusedProjectId ? 0.12 : 1.0);
-      this.state.orbitSpeedCurrent += (targetSpd - this.state.orbitSpeedCurrent) * Math.min(1, dt * 5.0);
-      this.state.orbitTime += dt * this.state.orbitSpeedCurrent;
-
-      const radScale = this.orbitScale * (1 - collapse * collapse);
-      const mobRingScaleY = this.profile.isMobile ? 2.55 : 1.0;
-
-      this.orbitRingMat.opacity = s5Op * 0.16 * (1 - collapse);
-      for (const r of this.orbitRings) {
-        r.scale.set(radScale, radScale * mobRingScaleY, radScale);
-      }
-
-      const anyFocus = Boolean(this.state.focusedProjectId);
-      for (const pl of this.planets) {
-        const o = pl.project.orbit;
-        const ang = o.phase + this.state.orbitTime * o.speed + collapse * 3.8;
-        const lx = Math.cos(ang) * o.rx * radScale;
-        const ly = Math.sin(ang) * o.yAmp * radScale * mobRingScaleY + Math.sin(this.state.time * 1.1 + o.phase) * 0.06;
-        const lz = Math.sin(ang) * o.rz * radScale;
-
-        pl.group.position.set(lx, ly, lz);
-        pl.worldPos.set(WORLD.s5CenterX + lx, WORLD.s5CenterY + ly, lz);
-
-        const isFocused = pl.project.id === this.state.focusedProjectId;
-        pl.focusLerp += ((isFocused ? 1 : 0) - pl.focusLerp) * Math.min(1, dt * 7.5);
-        pl.dimLerp += ((anyFocus && !isFocused ? 1 : 0) - pl.dimLerp) * Math.min(1, dt * 7.5);
-
-        const sphereR = o.radius * (this.profile.isMobile ? 0.85 : 1.0) * (1 - collapse * 0.92) * (1 + pl.focusLerp * 0.34);
-        pl.group.scale.setScalar(Math.max(0.001, sphereR));
-        pl.motifPoints.rotation.y += dt * (isFocused ? 0.95 : 0.42);
-        pl.motifPoints.rotation.x = Math.sin(this.state.time * 0.5 + o.phase) * 0.25;
-
-        pl.glassMat.uniforms.uOpacity.value = s5Op * (1 - collapse);
-        pl.glassMat.uniforms.uFocus.value = pl.focusLerp;
-        pl.glassMat.uniforms.uDim.value = pl.dimLerp;
-
-        pl.motifMat.uniforms.uOpacity.value = s5Op * (1 - collapse);
-        pl.motifMat.uniforms.uTime.value = this.state.time;
-        pl.motifMat.uniforms.uFocus.value = pl.focusLerp;
-        pl.motifMat.uniforms.uDim.value = pl.dimLerp;
       }
     }
 

@@ -101,3 +101,22 @@ CURSOR (overrides "the point is the cursor")
 - Clear custom cursor: white arrow with an electric-blue ring, clearly different from the gold dot, above all layers including the intro.
 - At drag moment: cursor becomes `grab` near the dot and `grabbing` while dragging; dot pulses, empty target under «ٮ» glows as a ring, dashed path connects them with «نقطه رو بگیر و بذار اینجا».
 - On touch screens: show a finger hint instead of a cursor.
+
+---
+
+SCENE 5 OVERRIDE: "Every project is a question" (supersedes orbiting glass spheres; leaves Scenes 1–4 and 6 untouched)
+
+- Replace the orbiting circles with four Persian questions floating in deep space at different depths:
+  - FarBoo: «می‌شه خودت رو طراحی کنی؟» -> steps of light build upward
+  - Windows Dynamic Island: «یه فضای کوچیک چقدر می‌تونه بدونه؟» -> a capsule stretches and morphs
+  - Personal Agent: «اگه دستیارت هر روز بهتر بشه چی؟» -> nodes rewire themselves
+  - Learning AI: «از بی‌نظمی می‌شه فهم ساخت؟» -> chaotic particles organise
+- Interaction (reusing the existing gold dot, Pointer Events `setPointerCapture` drag logic, and particle system):
+  - Visitor drags the gold dot onto a question (click, tap, and Enter also work).
+  - Lines draw from the dot, the words transform into that project's living mechanism, and a liquid bubble grows out of its side with the existing confirmed project details and links.
+  - Camera leans in; other questions blur and recede.
+  - Closing reverses the motion.
+  - After all four are explored, their lines connect into the name «طالب».
+- Show a short hint so visitors know what to do.
+- Only one mechanism animates at a time.
+- Keep 60fps, mobile, and reduced motion working.

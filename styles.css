@@ -758,8 +758,10 @@ body.is-scroll-unlocked .scroll-track {
 }
 
 /* ==========================================================================
-   SCENE 5 — Solar System of Orbiting Glass Spheres & Liquid Morph Panel
-   (Strictly NO card grids; strictly #000, #F5F7FF, #3D5AFE — #FFB547 sun only)
+   SCENE 5 — "Every project is a question"
+   Four floating Persian questions at different depths + live connector lines
+   + one living mechanism at a time + liquid bubble growing out of its side.
+   (Strictly NO card grids; #000, #F5F7FF, #3D5AFE — #FFB547 dot only!)
    ========================================================================== */
 .s5-layer {
   position: fixed;
@@ -776,99 +778,375 @@ body.is-scroll-unlocked .scroll-track {
   visibility: visible;
 }
 
-.s5-planets {
+.s5-lines {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 19;
+  overflow: visible;
+}
+
+.s5-constellation {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 18;
+  transition: opacity 0.65s ease;
+}
+
+.s5-constellation.is-revealed {
+  opacity: 1;
+}
+
+/* Pure WebGL particle «طالٮ» + gold dot provides the crisp glyph; subtle halo only */
+.s5-constellation-word {
+  width: min(46vw, 460px);
+  height: min(26vh, 220px);
+  border-radius: 50%;
+  color: transparent;
+  background: radial-gradient(ellipse at center, rgba(61, 90, 254, 0.22) 0%, rgba(0, 0, 0, 0) 70%);
+  user-select: none;
+}
+
+/* Short hint + 4 exploration progress pips */
+.s5-hint {
+  position: fixed;
+  left: 50%;
+  bottom: max(28px, env(safe-area-inset-bottom) + 18px);
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 247, 255, 0.16);
+  background: rgba(0, 0, 0, 0.56);
+  color: rgba(245, 247, 255, 0.84);
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 26;
+  transition: opacity 0.32s ease;
+}
+
+.s5-layer.has-panel-open .s5-hint {
+  opacity: 0.18;
+}
+
+.s5-progress-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.s5-progress-dots i {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1px solid rgba(245, 247, 255, 0.42);
+  background: transparent;
+  transition: background-color 0.35s ease, border-color 0.35s ease, box-shadow 0.35s ease;
+}
+
+.s5-progress-dots i.is-done {
+  background: var(--white);
+  border-color: var(--blue);
+  box-shadow: 0 0 8px rgba(61, 90, 254, 0.85);
+}
+
+.s5-questions {
   position: fixed;
   inset: 0;
   pointer-events: none;
+  z-index: 24;
 }
 
-.planet-hit {
+.s5-question {
   position: fixed;
   left: 0;
   top: 0;
-  width: 92px;
-  height: 92px;
-  margin-left: -46px;
-  margin-top: -46px;
+  width: max-content;
+  max-width: min(44vw, 480px);
+  padding: 12px 10px 14px;
   border: none;
-  border-radius: 50%;
+  border-radius: 16px;
   background: transparent;
-  pointer-events: none;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  padding-bottom: 0;
   color: var(--white);
-  font-family: var(--font-body);
+  font-family: var(--font-display);
+  font-size: clamp(1.06rem, 1.55vw, 1.38rem);
+  font-weight: 500;
+  line-height: 1.5;
+  text-align: center;
+  text-wrap: balance;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.92), 0 0 26px rgba(61, 90, 254, 0.24);
+  pointer-events: none;
   cursor: pointer;
-  transform: translate3d(-999px, -999px, 0);
+  transform: translate3d(-999px, -999px, 0) translate(-50%, -50%);
+  transform-origin: center center;
   will-change: transform, opacity;
-  transition: opacity 0.28s ease;
+  transition:
+    opacity 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    text-shadow 0.28s ease,
+    color 0.28s ease,
+    filter 0.36s ease;
   -webkit-tap-highlight-color: transparent;
 }
 
-.s5-layer.is-active .planet-hit {
+/* Delicate hairline datum beneath each floating question (NO boxed cards!) */
+.s5-question::before {
+  content: '';
+  position: absolute;
+  left: 16%;
+  right: 16%;
+  bottom: 4px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent 0%, rgba(245, 247, 255, 0.26) 35%, rgba(61, 90, 254, 0.65) 65%, transparent 100%);
+  transform: scaleX(0.72);
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), background 0.28s ease, opacity 0.28s ease;
+  pointer-events: none;
+}
+
+.s5-layer.is-active .s5-question {
   pointer-events: auto;
 }
 
-.planet-hit:focus-visible {
-  outline: 1.5px solid rgba(245, 247, 255, 0.85);
-  outline-offset: 4px;
+.s5-question:hover,
+.s5-question:focus-visible {
+  color: #FFFFFF;
+  text-shadow: 0 0 22px rgba(61, 90, 254, 0.68), 0 0 42px rgba(61, 90, 254, 0.38);
+  outline: none;
 }
 
-.planet-hit.is-dimmed {
-  opacity: 0.3;
+.s5-question:hover::before,
+.s5-question:focus-visible::before {
+  transform: scaleX(1.08);
+  background: linear-gradient(90deg, transparent 0%, rgba(61, 90, 254, 0.9) 25%, #F5F7FF 50%, rgba(61, 90, 254, 0.9) 75%, transparent 100%);
 }
 
-.s5-layer.has-panel-open .planet-caption {
-  opacity: 0;
-  transition: opacity 0.2s ease;
+.s5-question:focus-visible {
+  box-shadow: 0 0 0 1.5px rgba(61, 90, 254, 0.85), 0 0 28px rgba(61, 90, 254, 0.28);
 }
 
-.planet-caption {
+.s5-question.is-drop-target {
+  text-shadow: 0 0 28px rgba(245, 247, 255, 0.85), 0 0 46px rgba(61, 90, 254, 0.85);
+}
+
+.s5-question.is-drop-target::before {
+  transform: scaleX(1.22);
+  height: 2px;
+  background: linear-gradient(90deg, transparent 0%, #3D5AFE 20%, #F5F7FF 50%, #3D5AFE 80%, transparent 100%);
+}
+
+.s5-question.is-explored::after {
+  content: '';
   position: absolute;
-  top: calc(100% + 6px);
+  bottom: 2px;
   left: 50%;
   transform: translateX(-50%);
-  white-space: nowrap;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--white);
+  box-shadow: 0 0 10px var(--blue), 0 0 4px var(--white);
   pointer-events: none;
-  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.92);
-  transition: opacity 0.24s ease;
 }
 
-.planet-caption-fa {
-  font-family: var(--font-display);
-  font-size: 13px;
-  font-weight: 500;
-  color: rgba(245, 247, 255, 0.92);
+.s5-question.is-constellation-mode {
+  opacity: 0.48 !important;
 }
 
-.planet-caption-en {
-  font-family: var(--font-body);
-  font-size: 10.5px;
-  color: rgba(245, 247, 255, 0.56);
+.s5-question.is-explored::before {
+  transform: scaleX(0.95);
+  background: linear-gradient(90deg, transparent 0%, rgba(61, 90, 254, 0.65) 35%, rgba(245, 247, 255, 0.72) 65%, transparent 100%);
 }
 
-/* Liquid-morphing glass panel born from the hovered/tapped/focused sphere */
+/* Open, frameless stage for the single living mechanism (NO card box!) */
+.s5-question.is-active-q {
+  z-index: 30;
+  width: min(34vw, 310px);
+  max-width: min(36vw, 320px);
+  min-height: 120px;
+  padding: 12px 10px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.s5-question.is-active-q::before,
+.s5-question.is-active-q::after {
+  opacity: 0;
+}
+
+.s5-question.is-receded {
+  opacity: 0.22 !important;
+  filter: blur(3px);
+  pointer-events: none !important;
+}
+
+.s5-q-wrap {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+}
+
+.s5-q-text {
+  grid-area: 1 / 1;
+  display: block;
+  transition: opacity 0.28s ease, transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.s5-question.is-active-q .s5-q-text {
+  opacity: 0;
+  transform: scale(0.84) translateY(-6px);
+  pointer-events: none;
+}
+
+.s5-q-mech {
+  grid-area: 1 / 1;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: scale(0.86);
+  pointer-events: none;
+  transition: opacity 0.36s ease 0.08s, transform 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.08s;
+}
+
+.s5-question.is-active-q .s5-q-mech {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* Living mechanism visuals (strictly #000/#F5F7FF/#3D5AFE) */
+.mech-svg {
+  width: 100%;
+  max-width: 248px;
+  height: auto;
+  display: block;
+}
+
+.mech-capsule-wrap {
+  width: 100%;
+  height: 92px;
+  display: grid;
+  place-items: center;
+}
+
+.mech-capsule {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 12px;
+  height: 30px;
+  width: 90px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 247, 255, 0.56);
+  background: rgba(61, 90, 254, 0.22);
+  box-shadow: 0 0 24px rgba(61, 90, 254, 0.32);
+  transition:
+    width 0.62s cubic-bezier(0.22, 1.15, 0.36, 1),
+    height 0.62s cubic-bezier(0.22, 1.15, 0.36, 1),
+    border-radius 0.62s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.4s ease;
+}
+
+.mech-capsule.is-compact {
+  width: 90px;
+  height: 28px;
+}
+
+.mech-capsule.is-wide {
+  width: 174px;
+  height: 36px;
+}
+
+.mech-capsule.is-expanded {
+  width: 204px;
+  height: 58px;
+  border-radius: 22px;
+  background: rgba(61, 90, 254, 0.34);
+}
+
+.mech-pill-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--white);
+  box-shadow: 0 0 8px var(--white);
+}
+
+.mech-pill-line {
+  flex: 1;
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(245, 247, 255, 0.42);
+}
+
+.mech-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.mech-wave i {
+  display: block;
+  width: 2px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--white);
+  animation: mechWave 0.68s ease-in-out infinite alternate;
+}
+
+.mech-wave i:nth-child(2) { animation-delay: 0.14s; }
+.mech-wave i:nth-child(3) { animation-delay: 0.28s; }
+.mech-wave i:nth-child(4) { animation-delay: 0.18s; }
+.mech-wave i:nth-child(5) { animation-delay: 0.36s; }
+
+@keyframes mechWave {
+  from { height: 4px; opacity: 0.55; }
+  to { height: 18px; opacity: 1; }
+}
+
+/* Scene 5 draggable dot handle (reuses .point-handle 128x128px hit zone!) */
+.s5-dot-handle {
+  pointer-events: none;
+}
+
+.s5-layer.is-active .s5-dot-handle.is-active {
+  pointer-events: auto;
+  cursor: grab;
+}
+
+.s5-layer.has-panel-open .s5-dot-handle {
+  pointer-events: none !important;
+}
+
+/* Liquid-morphing side bubble growing from the active question */
+/* Zero heavy backdrop-filter keeps Intel HD 630 locked at 60 FPS during transitions */
 .project-panel {
   position: fixed;
   left: 50%;
   top: 50%;
-  width: min(88vw, 440px);
-  padding: 28px 28px 26px;
-  background: rgba(6, 10, 24, 0.90);
-  border: 1px solid rgba(245, 247, 255, 0.24);
+  width: min(88vw, 410px);
+  padding: 26px 26px 24px;
+  background: rgba(6, 10, 24, 0.94);
+  border: 1px solid rgba(245, 247, 255, 0.26);
   box-shadow:
-    inset 0 0 0 1px rgba(61, 90, 254, 0.22),
-    0 24px 64px rgba(0, 0, 0, 0.72),
-    0 0 42px rgba(61, 90, 254, 0.20);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+    inset 0 0 0 1px rgba(61, 90, 254, 0.26),
+    0 24px 64px rgba(0, 0, 0, 0.78),
+    0 0 44px rgba(61, 90, 254, 0.22);
   border-radius: 50%;
   color: var(--white);
   pointer-events: none;
@@ -878,6 +1156,16 @@ body.is-scroll-unlocked .scroll-track {
   transform-origin: center center;
   z-index: 32;
   will-change: transform, opacity, border-radius;
+}
+
+.project-panel.is-side-left {
+  left: clamp(28px, 29%, 440px);
+}
+
+.project-panel.is-side-right {
+  left: auto;
+  right: clamp(28px, 29%, 440px);
+  transform: translate(50%, -50%) scale(0.18);
 }
 
 .project-panel.is-open {
@@ -916,7 +1204,7 @@ body.is-scroll-unlocked .scroll-track {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 10px;
-  padding-left: 34px;
+  padding-left: 48px;
   margin-bottom: 14px;
 }
 
@@ -1066,24 +1354,42 @@ body.is-scroll-unlocked .scroll-track {
 }
 
 @media (max-width: 767px) {
-  .planet-hit {
-    width: 74px;
-    height: 74px;
-    margin-left: -37px;
-    margin-top: -37px;
+  .s5-hint {
+    bottom: max(18px, env(safe-area-inset-bottom) + 12px);
+    flex-direction: column;
+    font-size: 11px;
+    line-height: 1.5;
+    padding: 8px 16px;
+    gap: 6px;
+    border-radius: 18px;
+    width: min(88vw, 330px);
+    white-space: normal;
+    text-align: center;
   }
 
-  .planet-caption-fa {
-    font-size: 11.5px;
+  .s5-question {
+    width: auto;
+    max-width: 82vw;
+    padding: 10px 8px 12px;
+    font-size: 0.98rem;
+    line-height: 1.48;
   }
 
-  .planet-caption-en {
-    font-size: 9.5px;
+  .s5-question.is-active-q {
+    width: 84vw;
+    max-width: 84vw;
+    min-height: 108px;
   }
 
-  .project-panel {
+  .project-panel,
+  .project-panel.is-side-left,
+  .project-panel.is-side-right {
+    left: 50%;
+    right: auto;
+    top: 60%;
     width: 90vw;
-    padding: 22px 20px 20px;
+    padding: 20px 18px 18px;
+    transform: translate(-50%, -50%) scale(0.18);
   }
 
   .s6-title {
@@ -1218,7 +1524,15 @@ body.no-webgl .fallback-word {
 /* Reduced motion */
 @media (prefers-reduced-motion: reduce) {
   .scroll-cue-line,
-  .hud-sound[aria-pressed='true'] .sound-bars i {
+  .hud-sound[aria-pressed='true'] .sound-bars i,
+  .mech-wave i {
     animation: none !important;
+  }
+
+  .s5-question,
+  .s5-q-text,
+  .s5-q-mech,
+  .mech-capsule {
+    transition-duration: 0.08s !important;
   }
 }

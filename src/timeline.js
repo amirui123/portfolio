@@ -8,6 +8,7 @@
 //   Scroll (Scenes 3–6): Unchanged continuous single-take camera journey!
 
 import { TIMING, INTERACTION, TEXT, WORLD } from './config.js';
+import { QuestionMechanisms } from './questions.js';
 
 function smooth01(t) {
   const c = Math.max(0, Math.min(1, t));
@@ -58,15 +59,30 @@ export class TitleExperience {
     this.touchHintTl = null;
     this.springTween = null;
 
+    // Scene 5 "Every project is a question" state
+    this.mechanisms = new QuestionMechanisms(this.profile.reducedMotion);
+    this.exploredIds = new Set();
+    this.allExplored = false;
     this.activeProjectId = null;
-    this.panelHovering = false;
     this.panelTween = null;
-    this.panelLeaveTimer = 0;
-    this.planetButtons = [];
+    this.questionButtons = [];
+    this.s5LinesEl = [];
+    this.s5Dragging = false;
+    this.s5PointerId = null;
+    this.s5HoveredQId = null;
+    this.s5GrabOffsetPx = { x: 0, y: 0 };
+    this.s5DotOverride = { active: false, x: WORLD.s5CenterX, y: WORLD.s5CenterY, z: 0.2 };
+    this.s5DotTween = null;
+    this.s5CamLean = { x: 0, y: 0, z: 0 };
+    this.s5CamTween = null;
+    this.s5ConstTween = null;
+    this.s5BaseCam = { x: WORLD.s5CenterX, y: WORLD.s5CenterY, z: 11.2 };
+    this._s5AnchorPx = { x: 0, y: 0 };
+    this._s5DotPx = { x: 0, y: 0 };
+    this._s5WorldTmp = stage.pointWorld.clone();
 
     this._pointPx = { x: 0, y: 0 };
     this._slotPx = { x: 0, y: 0 };
-    this._planetPx = { x: 0, y: 0 };
     this._dragWorld = stage.pointWorld.clone();
     this._grabOffsetPx = { x: 0, y: 0 };
     this._lastTrailPos = { x: 0, y: 0 };
@@ -86,7 +102,7 @@ export class TitleExperience {
     };
 
     this._initEases();
-    this._buildPlanetOverlays();
+    this._buildQuestionOverlays();
     this._bindEvents();
   }
 
@@ -104,97 +120,232 @@ export class TitleExperience {
     this.easeLiquid = window.CustomEase.create('liquidMorph', 'M0,0 C0.22,1.12 0.36,1.0 1,1');
   }
 
-  _buildPlanetOverlays() {
-    const container = this.dom.s5Planets;
-    if (!container) return;
+  _buildQuestionOverlays() {
+    const container = this.dom.s5Questions;
+    const svg = this.dom.s5Lines;
+    if (!container || !svg) return;
+
     container.innerHTML = '';
-    this.planetButtons = [];
+    svg.innerHTML = '';
+    this.questionButtons = [];
+    this.s5LinesEl = [];
+
+    // Pre-create one live SVG line per project + active dot->mechanism->bubble bridge + dashed drag tether
+    const svgNS = 'http://www.w3.org/2000/svg';
+    this.s5DragLine = document.createElementNS(svgNS, 'line');
+    this.s5DragLine.setAttribute('stroke', 'rgba(245, 247, 255, 0.72)');
+    this.s5DragLine.setAttribute('stroke-width', '1.6');
+    this.s5DragLine.setAttribute('stroke-dasharray', '4 6');
+    this.s5DragLine.setAttribute('opacity', '0');
+    svg.appendChild(this.s5DragLine);
+
+    this.s5PanelBridge = document.createElementNS(svgNS, 'line');
+    this.s5PanelBridge.setAttribute('stroke', 'rgba(61, 90, 254, 0.72)');
+    this.s5PanelBridge.setAttribute('stroke-width', '1.4');
+    this.s5PanelBridge.setAttribute('stroke-dasharray', '3 5');
+    this.s5PanelBridge.setAttribute('opacity', '0');
+    svg.appendChild(this.s5PanelBridge);
 
     for (const proj of this.projects) {
+      const line = document.createElementNS(svgNS, 'line');
+      line.setAttribute('stroke', '#3D5AFE');
+      line.setAttribute('stroke-width', '1.6');
+      line.setAttribute('stroke-linecap', 'round');
+      line.setAttribute('opacity', '0');
+      line.dataset.projectId = proj.id;
+      svg.appendChild(line);
+      this.s5LinesEl.push({ id: proj.id, el: line });
+
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'planet-hit';
+      btn.className = 's5-question';
       btn.dataset.projectId = proj.id;
-      btn.setAttribute('aria-label', `${proj.titleFa} — ${proj.titleEn}`);
+      btn.setAttribute('aria-label', `${proj.question} — ${proj.titleFa} (${proj.titleEn})`);
       btn.setAttribute('aria-expanded', 'false');
       btn.setAttribute('aria-controls', 'project-panel');
-      btn.innerHTML = `<span class="planet-caption" aria-hidden="true"><span class="planet-caption-fa">${proj.titleFa}</span><span class="planet-caption-en" dir="ltr">${proj.titleEn}</span></span>`;
+      btn.innerHTML = `<span class="s5-q-wrap"><span class="s5-q-text">${proj.question}</span><span class="s5-q-mech" aria-hidden="true"></span></span>`;
 
-      btn.addEventListener('pointerenter', (e) => {
-        if (e.pointerType === 'mouse' && this.stage.state.s5Opacity > 0.35 && this.stage.state.s5Collapse < 0.2) {
-          clearTimeout(this.panelLeaveTimer);
-          this.openProjectPanel(proj.id, btn);
-        }
-      });
-      btn.addEventListener('pointerleave', (e) => {
-        if (e.pointerType === 'mouse') this._schedulePanelClose();
-      });
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (this.stage.state.s5Opacity < 0.35 || this.stage.state.s5Collapse > 0.2) return;
+        if (this.stage.state.s5Opacity < 0.32 || this.stage.state.s5Collapse > 0.25) return;
         if (this.activeProjectId === proj.id) this.closeProjectPanel();
-        else this.openProjectPanel(proj.id, btn);
+        else this.openQuestion(proj.id, 'click');
       });
-      btn.addEventListener('focus', () => {
-        if (this.stage.state.s5Opacity > 0.35 && this.stage.state.s5Collapse < 0.2) {
-          clearTimeout(this.panelLeaveTimer);
-          this.openProjectPanel(proj.id, btn);
-        }
-      });
-      btn.addEventListener('blur', () => this._schedulePanelClose());
 
       container.appendChild(btn);
-      this.planetButtons.push({ id: proj.id, el: btn });
+      this.questionButtons.push({
+        project: proj,
+        el: btn,
+        mechEl: btn.querySelector('.s5-q-mech'),
+        screenX: 0,
+        screenY: 0,
+        worldPos: new this.stage.pointWorld.constructor(
+          WORLD.s5CenterX + proj.depth.x,
+          WORLD.s5CenterY + proj.depth.y,
+          proj.depth.z
+        ),
+      });
     }
 
-    const panel = this.dom.projectPanel;
-    panel.addEventListener('pointerenter', () => { this.panelHovering = true; clearTimeout(this.panelLeaveTimer); });
-    panel.addEventListener('pointerleave', (e) => {
-      if (e.pointerType === 'mouse') { this.panelHovering = false; this._schedulePanelClose(); }
-    });
-    panel.addEventListener('focusin', () => clearTimeout(this.panelLeaveTimer));
-    panel.addEventListener('focusout', () => this._schedulePanelClose());
+    // Reusable Pointer Events + setPointerCapture drag on the gold dot in Scene 5
+    const handle = this.dom.s5DotHandle;
+    if (handle) {
+      handle.addEventListener('pointerdown', (e) => {
+        if (this.stage.state.s5Opacity < 0.35 || this.stage.state.s5Collapse > 0.25 || this.activeProjectId) return;
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        e.preventDefault();
+        e.stopPropagation();
+
+        if (this.s5DotTween) this.s5DotTween.kill();
+        this.s5Dragging = true;
+        this.s5PointerId = e.pointerId;
+        this.s5DotOverride.active = true;
+        this.s5DotOverride.x = this.stage.pointWorld.x;
+        this.s5DotOverride.y = this.stage.pointWorld.y;
+        this.s5DotOverride.z = 0.25;
+
+        document.body.classList.add('is-grabbing');
+        handle.classList.add('is-dragging');
+        try { handle.setPointerCapture(e.pointerId); } catch {}
+
+        const dotPx = this.stage.worldToScreen(this.stage.pointWorld, this._s5DotPx);
+        this.s5GrabOffsetPx.x = dotPx.x - e.clientX;
+        this.s5GrabOffsetPx.y = dotPx.y - e.clientY;
+        this.gsap.to(this.stage.state, { pointScaleCore: 1.24, pointStreak: 0.48, duration: 0.14, ease: 'power2.out' });
+      });
+
+      handle.addEventListener('pointermove', (e) => {
+        if (!this.s5Dragging || e.pointerId !== this.s5PointerId) return;
+        this.stage.screenToWorld(
+          e.clientX + this.s5GrabOffsetPx.x,
+          e.clientY + this.s5GrabOffsetPx.y,
+          0.25,
+          this._s5WorldTmp
+        );
+        this.s5DotOverride.x = this._s5WorldTmp.x;
+        this.s5DotOverride.y = this._s5WorldTmp.y;
+
+        const ptPx = this.stage.worldToScreen(this._s5WorldTmp, this._s5DotPx);
+        const dropHit = this._findQuestionNear(ptPx.x, ptPx.y);
+        this.s5HoveredQId = dropHit ? dropHit.project.id : null;
+        for (const q of this.questionButtons) {
+          q.el.classList.toggle('is-drop-target', q.project.id === this.s5HoveredQId);
+        }
+      });
+
+      const releaseS5Dot = (e) => {
+        if (!this.s5Dragging || e.pointerId !== this.s5PointerId) return;
+        this.s5Dragging = false;
+        this.s5PointerId = null;
+        document.body.classList.remove('is-grabbing');
+        handle.classList.remove('is-dragging');
+        try { if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId); } catch {}
+
+        for (const q of this.questionButtons) q.el.classList.remove('is-drop-target');
+        const targetId = this.s5HoveredQId;
+        this.s5HoveredQId = null;
+
+        if (targetId) {
+          this.openQuestion(targetId, 'drag');
+        } else {
+          this._springS5DotHome();
+        }
+      };
+
+      handle.addEventListener('pointerup', releaseS5Dot);
+      handle.addEventListener('pointercancel', releaseS5Dot);
+    }
 
     this.dom.panelClose.addEventListener('click', () => {
       const prevId = this.activeProjectId;
       this.closeProjectPanel();
-      const hit = this.planetButtons.find((b) => b.id === prevId);
+      const hit = this.questionButtons.find((b) => b.project.id === prevId);
       if (hit) hit.el.focus();
     });
 
     window.addEventListener('pointerdown', (e) => {
       if (!this.activeProjectId) return;
-      if (e.target.closest('.project-panel') || e.target.closest('.planet-hit')) return;
+      if (e.target.closest('.project-panel') || e.target.closest('.s5-question')) return;
       this.closeProjectPanel();
     });
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && this.activeProjectId) {
         const prevId = this.activeProjectId;
         this.closeProjectPanel();
-        const hit = this.planetButtons.find((b) => b.id === prevId);
+        const hit = this.questionButtons.find((b) => b.project.id === prevId);
         if (hit) hit.el.focus();
       }
     });
   }
 
-  _schedulePanelClose() {
-    clearTimeout(this.panelLeaveTimer);
-    this.panelLeaveTimer = setTimeout(() => {
-      if (this.panelHovering) return;
-      const activeEl = document.activeElement;
-      if (activeEl && (this.dom.projectPanel.contains(activeEl) || activeEl.classList.contains('planet-hit'))) return;
-      this.closeProjectPanel();
-    }, 180);
+  _findQuestionNear(px, py) {
+    const pad = this.profile.isMobile ? 36 : 44;
+    let best = null;
+    let bestDist = Infinity;
+    for (const q of this.questionButtons) {
+      const rect = q.el.getBoundingClientRect();
+      if (rect.width === 0) continue;
+      const inBox =
+        px >= rect.left - pad &&
+        px <= rect.right + pad &&
+        py >= rect.top - pad &&
+        py <= rect.bottom + pad;
+      if (!inBox) continue;
+      const cx = rect.left + rect.width * 0.5;
+      const cy = rect.top + rect.height * 0.5;
+      const d = Math.hypot(px - cx, py - cy);
+      if (d < bestDist) {
+        bestDist = d;
+        best = q;
+      }
+    }
+    return best;
   }
 
-  openProjectPanel(projectId, anchorBtn) {
-    const proj = this.projects.find((p) => p.id === projectId);
-    if (!proj) return;
+  _getS5RestPos(out) {
+    if (this.allExplored && !this.activeProjectId) {
+      return this.stage.getS5ConstellationDotPos(out);
+    }
+    out.x = WORLD.s5CenterX;
+    out.y = WORLD.s5CenterY;
+    out.z = 0.25;
+    return out;
+  }
+
+  _springS5DotHome() {
+    if (this.s5DotTween) this.s5DotTween.kill();
+    const rest = this._getS5RestPos(this._s5WorldTmp);
+    this.s5DotTween = this.gsap.to(this.s5DotOverride, {
+      x: rest.x,
+      y: rest.y,
+      z: rest.z,
+      duration: this.profile.reducedMotion ? 0.16 : 0.65,
+      ease: this.profile.reducedMotion ? 'power2.out' : 'elastic.out(1, 0.56)',
+      onComplete: () => {
+        if (!this.activeProjectId && !this.s5Dragging && !this.allExplored) {
+          this.s5DotOverride.active = false;
+        }
+      },
+    });
+    this.gsap.to(this.stage.state, { pointScaleCore: 1.05, pointStreak: 0.22, duration: 0.3, ease: 'power2.out' });
+  }
+
+  openQuestion(projectId, trigger = 'click') {
+    const q = this.questionButtons.find((item) => item.project.id === projectId);
+    if (!q) return;
+    const proj = q.project;
 
     this.activeProjectId = projectId;
-    this.stage.state.focusedProjectId = projectId;
+    this.exploredIds.add(projectId);
     this.sound.playSphereMorph(true);
+    this._updateS5ProgressPips();
 
+    // Keep constellation hidden while focused on a single living mechanism
+    if (this.s5ConstTween) this.s5ConstTween.kill();
+    this.stage.state.s5Constellation = 0;
+    if (this.dom.s5Constellation) this.dom.s5Constellation.classList.remove('is-revealed');
+
+    // Fill confirmed project facts ONLY (zero invented fields)
     this.dom.panelTitleFa.textContent = proj.titleFa;
     this.dom.panelTitleEn.textContent = proj.titleEn;
     this.dom.panelDesc.textContent = proj.description;
@@ -225,35 +376,91 @@ export class TitleExperience {
       this.dom.panelLink.hidden = true;
     }
 
+    // Activate strictly ONE living mechanism at a time (stops any previous mechanism inside activate())
+    this.mechanisms.activate(projectId, q.mechEl);
+
     this.dom.s5Layer.classList.add('has-panel-open');
-    for (const b of this.planetButtons) {
-      b.el.setAttribute('aria-expanded', b.id === projectId ? 'true' : 'false');
-      b.el.classList.toggle('is-dimmed', b.id !== projectId);
+    for (const item of this.questionButtons) {
+      const isMe = item.project.id === projectId;
+      item.el.setAttribute('aria-expanded', isMe ? 'true' : 'false');
+      item.el.classList.toggle('is-active-q', isMe);
+      item.el.classList.toggle('is-receded', !isMe);
+      item.el.classList.remove('is-constellation-mode');
+      item.el.classList.toggle('is-explored', this.exploredIds.has(item.project.id));
+      item.el.classList.remove('is-drop-target');
     }
 
-    const rect = anchorBtn ? anchorBtn.getBoundingClientRect() : null;
-    const startX = rect ? rect.left + rect.width * 0.5 - window.innerWidth * 0.5 : 0;
-    const startY = rect ? rect.top + rect.height * 0.5 - window.innerHeight * 0.5 : 0;
+    // Smoothly animate the gold dot right onto the active question's side shoulder (clean dot -> line -> mechanism -> bubble flow!)
+    if (this.s5DotTween) this.s5DotTween.kill();
+    this.s5DotOverride.active = true;
+    const isLeftBubbleNow = !this.profile.isMobile && proj.depth.bubbleSide === 'left';
+    const targetCamX = (!this.profile.reducedMotion && !this.profile.isMobile) ? proj.depth.x * 0.28 : 0;
+    const targetCamY = (!this.profile.reducedMotion && !this.profile.isMobile) ? proj.depth.y * 0.24 : 0;
+    if (!this.profile.isMobile) {
+      // Compute world anchor directly beside outer edge of the centered mechanism column
+      const prevCx = this.stage.camera.position.x, prevCy = this.stage.camera.position.y, prevCz = this.stage.camera.position.z;
+      this.stage.camera.position.set(this.s5BaseCam.x + targetCamX, this.s5BaseCam.y + targetCamY, this.s5BaseCam.z + (this.profile.reducedMotion ? 0 : -1.8));
+      this.stage.camera.lookAt(this.s5BaseCam.x + targetCamX * 0.55, this.s5BaseCam.y + targetCamY * 0.55, 0);
+      this.stage.camera.updateMatrixWorld();
+      const shoulderScreenX = isLeftBubbleNow ? window.innerWidth * 0.87 : window.innerWidth * 0.13;
+      this.stage.screenToWorld(shoulderScreenX, window.innerHeight * 0.50, 0.25, this._s5WorldTmp);
+      this.stage.camera.position.set(prevCx, prevCy, prevCz);
+      this.stage.camera.updateMatrixWorld();
+      this.s5DotTween = this.gsap.to(this.s5DotOverride, {
+        x: this._s5WorldTmp.x, y: this._s5WorldTmp.y, z: 0.25,
+        duration: this.profile.reducedMotion ? 0.16 : (trigger === 'drag' ? 0.32 : 0.48),
+        ease: this.easeArc,
+      });
+    } else {
+      this.stage.screenToWorld(window.innerWidth * 0.5, window.innerHeight * 0.115, 0.25, this._s5WorldTmp);
+      this.s5DotTween = this.gsap.to(this.s5DotOverride, {
+        x: this._s5WorldTmp.x, y: this._s5WorldTmp.y, z: 0.25,
+        duration: this.profile.reducedMotion ? 0.16 : 0.36,
+        ease: this.easeArc,
+      });
+    }
 
+    // Camera leans smoothly into the active question
+    if (this.s5CamTween) this.s5CamTween.kill();
+    if (!this.profile.reducedMotion && !this.profile.isMobile) {
+      this.s5CamTween = this.gsap.to(this.s5CamLean, {
+        x: targetCamX,
+        y: targetCamY,
+        z: -1.8,
+        duration: 0.62,
+        ease: 'power3.out',
+        onUpdate: () => this._applyS5CameraLean(),
+      });
+    }
+
+    // Grow liquid bubble out of the active question's side!
     const panel = this.dom.projectPanel;
+    const isLeftBubble = !this.profile.isMobile && proj.depth.bubbleSide === 'left';
+    const isRightBubble = !this.profile.isMobile && proj.depth.bubbleSide === 'right';
+    panel.classList.toggle('is-side-left', isLeftBubble);
+    panel.classList.toggle('is-side-right', isRightBubble);
     panel.classList.add('is-open');
     panel.setAttribute('aria-hidden', 'false');
-    if (this.panelTween) this.panelTween.kill();
 
+    const startX = isLeftBubble ? 190 : (isRightBubble ? -190 : 0);
+    const startY = this.profile.isMobile ? -120 : 0;
+    const endXPercent = isRightBubble ? 50 : -50;
+
+    if (this.panelTween) this.panelTween.kill();
     if (this.profile.reducedMotion) {
       this.panelTween = this.gsap.fromTo(
         panel,
-        { x: 0, y: 0, scale: 0.94, opacity: 0, borderRadius: '22px' },
-        { x: 0, y: 0, scale: 1, opacity: 1, borderRadius: '22px', duration: 0.2, ease: 'power2.out' }
+        { xPercent: endXPercent, yPercent: -50, x: 0, y: 0, scale: 0.96, opacity: 0, borderRadius: '22px' },
+        { xPercent: endXPercent, yPercent: -50, x: 0, y: 0, scale: 1, opacity: 1, borderRadius: '22px', duration: 0.18, ease: 'power2.out' }
       );
     } else {
       this.panelTween = this.gsap.timeline()
         .fromTo(
           panel,
-          { x: startX, y: startY, scale: 0.16, opacity: 0.25, borderRadius: '50%' },
-          { x: startX * 0.25, y: startY * 0.25, scale: 0.72, opacity: 0.92, borderRadius: '38% 62% 54% 46% / 44% 52% 48% 56%', duration: 0.22, ease: 'power2.out' }
+          { xPercent: endXPercent, yPercent: -50, x: startX, y: startY, scale: 0.16, opacity: 0.25, borderRadius: '50%' },
+          { xPercent: endXPercent, yPercent: -50, x: startX * 0.22, y: startY * 0.2, scale: 0.78, opacity: 0.92, borderRadius: '38% 62% 54% 46% / 44% 52% 48% 56%', duration: 0.22, ease: 'power2.out' }
         )
-        .to(panel, { x: 0, y: 0, scale: 1, opacity: 1, borderRadius: '22px', duration: 0.36, ease: this.easeLiquid });
+        .to(panel, { xPercent: endXPercent, yPercent: -50, x: 0, y: 0, scale: 1, opacity: 1, borderRadius: '22px', duration: 0.34, ease: this.easeLiquid });
     }
   }
 
@@ -261,30 +468,96 @@ export class TitleExperience {
     if (!this.activeProjectId) return;
     const prevId = this.activeProjectId;
     this.activeProjectId = null;
-    this.stage.state.focusedProjectId = null;
-    this.panelHovering = false;
     this.sound.playSphereMorph(false);
-
-    const hit = this.planetButtons.find((b) => b.id === prevId);
-    const rect = hit ? hit.el.getBoundingClientRect() : null;
-    const endX = rect ? rect.left + rect.width * 0.5 - window.innerWidth * 0.5 : 0;
-    const endY = rect ? rect.top + rect.height * 0.5 - window.innerHeight * 0.5 : 0;
-
-    this.dom.s5Layer.classList.remove('has-panel-open');
-    for (const b of this.planetButtons) {
-      b.el.setAttribute('aria-expanded', 'false');
-      b.el.classList.remove('is-dimmed');
-    }
+    this.mechanisms.stop();
 
     const panel = this.dom.projectPanel;
+    const isLeftBubble = panel.classList.contains('is-side-left');
+    const isRightBubble = panel.classList.contains('is-side-right');
+    const endX = isLeftBubble ? 170 : (isRightBubble ? -170 : 0);
+    const endY = this.profile.isMobile ? -110 : 0;
+    const endXPercent = isRightBubble ? 50 : -50;
+
+    this.dom.s5Layer.classList.remove('has-panel-open');
+    for (const item of this.questionButtons) {
+      item.el.setAttribute('aria-expanded', 'false');
+      item.el.classList.remove('is-active-q', 'is-receded');
+      item.el.classList.toggle('is-explored', this.exploredIds.has(item.project.id));
+    }
+    if (this.exploredIds.size >= this.projects.length) {
+      for (const item of this.questionButtons) item.el.classList.add('is-constellation-mode');
+    }
+
+    // Reverse camera lean back to neutral Scene 5 view
+    if (this.s5CamTween) this.s5CamTween.kill();
+    this.s5CamTween = this.gsap.to(this.s5CamLean, {
+      x: 0, y: 0, z: 0,
+      duration: this.profile.reducedMotion ? 0.16 : 0.48,
+      ease: 'power2.out',
+      onUpdate: () => this._applyS5CameraLean(),
+    });
+
+    // Reverse liquid bubble collapse
     panel.setAttribute('aria-hidden', 'true');
     if (this.panelTween) this.panelTween.kill();
-
     if (this.profile.reducedMotion) {
-      this.panelTween = this.gsap.to(panel, { opacity: 0, duration: 0.16, onComplete: () => panel.classList.remove('is-open') });
+      this.panelTween = this.gsap.to(panel, {
+        opacity: 0, duration: 0.14,
+        onComplete: () => panel.classList.remove('is-open', 'is-side-left', 'is-side-right'),
+      });
     } else {
-      this.panelTween = this.gsap.to(panel, { x: endX, y: endY, scale: 0.14, opacity: 0, borderRadius: '50%', duration: 0.30, ease: 'power3.in', onComplete: () => panel.classList.remove('is-open') });
+      this.panelTween = this.gsap.to(panel, {
+        xPercent: endXPercent, yPercent: -50, x: endX, y: endY, scale: 0.14, opacity: 0, borderRadius: '50%',
+        duration: 0.28, ease: 'power3.in',
+        onComplete: () => panel.classList.remove('is-open', 'is-side-left', 'is-side-right'),
+      });
     }
+
+    // Check if ALL 4 questions have now been explored -> connect their lines into «طالب»!
+    if (this.exploredIds.size >= this.projects.length && prevId) {
+      this.allExplored = true;
+      this.s5DotOverride.active = true;
+      const dotGoal = this.stage.getS5ConstellationDotPos(this._s5WorldTmp);
+      if (this.s5DotTween) this.s5DotTween.kill();
+      this.s5DotTween = this.gsap.to(this.s5DotOverride, {
+        x: dotGoal.x, y: dotGoal.y, z: dotGoal.z,
+        duration: this.profile.reducedMotion ? 0.2 : 0.72,
+        ease: this.easeArc,
+      });
+      if (this.s5ConstTween) this.s5ConstTween.kill();
+      this.s5ConstTween = this.gsap.to(this.stage.state, {
+        s5Constellation: 1.0,
+        duration: this.profile.reducedMotion ? 0.2 : 0.95,
+        ease: this.easeSlam,
+      });
+      if (this.dom.s5Constellation) this.dom.s5Constellation.classList.add('is-revealed');
+      if (this.dom.s5Hint) {
+        const span = this.dom.s5Hint.querySelector('span');
+        if (span) span.textContent = 'هر چهار سوال به نام «طالب» رسید.';
+      }
+      this.sound.playParticleGather();
+    } else {
+      this._springS5DotHome();
+    }
+  }
+
+  _updateS5ProgressPips() {
+    if (!this.dom.s5ProgressDots) return;
+    const count = this.exploredIds.size;
+    this.dom.s5ProgressDots.forEach((pip, idx) => {
+      pip.classList.toggle('is-done', idx < count);
+    });
+  }
+
+  _applyS5CameraLean() {
+    if (this.stage.state.scrollDrift < 0.60 || this.stage.state.scrollDrift > 0.85) return;
+    const s = this.stage.state;
+    s.cameraX = this.s5BaseCam.x + this.s5CamLean.x;
+    s.cameraY = this.s5BaseCam.y + this.s5CamLean.y;
+    s.cameraZ = this.s5BaseCam.z + this.s5CamLean.z;
+    s.lookX = this.s5BaseCam.x + this.s5CamLean.x * 0.55;
+    s.lookY = this.s5BaseCam.y + this.s5CamLean.y * 0.55;
+    s.lookZ = 0;
   }
 
   _mark(name) {
@@ -796,6 +1069,7 @@ export class TitleExperience {
     const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
     window.scrollTo({ top: Math.round(maxScroll * WORLD.s5SkipProgress), behavior: 'instant' });
     this._applyContinuousScroll(WORLD.s5SkipProgress);
+    this._syncQuestionOverlays();
     this.setPhase('scene5_projects_skipped');
     window.dispatchEvent(new CustomEvent('talab:skip-to-projects'));
   }
@@ -875,11 +1149,11 @@ export class TitleExperience {
         const t5 = smooth01((p - 0.58) / 0.1);
         s.cameraX = lerp(s3x, s5x, t5);
         s.cameraY = s5y;
-        s.cameraZ = lerp(6.25, this.profile.isMobile ? 16.0 : 14.5, t5);
+        s.cameraZ = lerp(6.25, this.profile.isMobile ? 14.2 : 11.2, t5);
       } else {
         s.cameraX = s5x;
         s.cameraY = s5y;
-        s.cameraZ = lerp(this.profile.isMobile ? 16.0 : 14.5, 6.6, smooth01((p - 0.85) / 0.1));
+        s.cameraZ = lerp(this.profile.isMobile ? 14.2 : 11.2, 6.4, smooth01((p - 0.85) / 0.1));
       }
       s.lookX = s.cameraX;
       s.lookY = s.cameraY;
@@ -890,7 +1164,7 @@ export class TitleExperience {
       const s3DriftT = Math.max(0, Math.min(1, (p - 0.17) / 0.22));
       const fallT = easeOutQuint((p - 0.39) / 0.12);
       const panLeftT = smooth01((p - 0.56) / 0.12);
-      const pullOutZ = this.profile.isMobile ? 16.0 : 14.5;
+      const pullOutZ = this.profile.isMobile ? 14.2 : 11.2;
       const collapseCamT = smooth01((p - 0.85) / 0.12);
 
       let camX = lerp(0, dx, diveT);
@@ -920,6 +1194,15 @@ export class TitleExperience {
       s.lookX = p > 0.56 ? lerp(s3x, s5x, panLeftT) : (p > 0.39 ? s3x : lerp(camX, s3x, panRightT));
       s.lookY = camY + fallPitchDip;
       s.lookZ = 0;
+
+      if (p > 0.60 && p <= 0.85) {
+        this.s5BaseCam.x = s.cameraX;
+        this.s5BaseCam.y = s.cameraY;
+        this.s5BaseCam.z = s.cameraZ;
+        if (this.s5CamLean.x !== 0 || this.s5CamLean.y !== 0 || this.s5CamLean.z !== 0) {
+          this._applyS5CameraLean();
+        }
+      }
     }
 
     const sculptMix = smooth01((p - 0.075) / 0.075);
@@ -977,19 +1260,26 @@ export class TitleExperience {
       s.pointStreak = 0.16 + Math.sin(snapSweepT * Math.PI) * 0.72;
       s.sunBoost = 0;
     } else if (p <= 0.85) {
-      const toSunT = smooth01((p - 0.56) / 0.12);
+      const toS5T = smooth01((p - 0.56) / 0.12);
       const restGridX = this.profile.isMobile ? s3x : s3x - this._getGridWidthWorld() * 0.40;
       const restGridY = this.profile.isMobile ? s4y - this._getGridHeightWorld() * 0.62 : s4y - this._getGridHeightWorld() * 0.25;
-      this.stage.pointWorld.set(lerp(restGridX, s5x, toSunT), lerp(restGridY, s5y, toSunT), 0);
-      s.sunBoost = toSunT;
-      s.pointScaleCore = lerp(0.92, 1.12, toSunT);
-      s.pointStreak = 0.22 + toSunT * 0.28;
+      if (this.s5DotOverride.active && p > 0.62) {
+        this.stage.pointWorld.set(this.s5DotOverride.x, this.s5DotOverride.y, this.s5DotOverride.z);
+      } else {
+        this.stage.pointWorld.set(lerp(restGridX, s5x, toS5T), lerp(restGridY, s5y, toS5T), 0.25);
+      }
+      // Subtle screen-size compensation at z=11.2/14.2 (dot stays crisp, NOT a giant sun)
+      s.sunBoost = lerp(0, this.profile.isMobile ? 0.34 : 0.22, toS5T);
+      s.pointScaleCore = lerp(0.92, 1.05, toS5T);
+      s.pointStreak = 0.22;
     } else {
       const backT = smooth01((p - 0.85) / 0.11);
-      this.stage.pointWorld.set(s5x, s5y, 0);
-      s.sunBoost = lerp(1.0, 0.06, backT);
-      s.pointScaleCore = lerp(1.12, 0.96, backT);
-      s.pointStreak = lerp(0.5, 0.22, backT);
+      const startPtX = this.s5DotOverride.active ? this.s5DotOverride.x : s5x;
+      const startPtY = this.s5DotOverride.active ? this.s5DotOverride.y : s5y;
+      this.stage.pointWorld.set(lerp(startPtX, s5x, backT), lerp(startPtY, s5y, backT), 0);
+      s.sunBoost = lerp(this.profile.isMobile ? 0.34 : 0.22, 0.06, backT);
+      s.pointScaleCore = lerp(1.05, 0.96, backT);
+      s.pointStreak = lerp(0.22, 0.22, backT);
     }
 
     const windows = [
@@ -1066,7 +1356,29 @@ export class TitleExperience {
     const s5Active = s5In > 0.25 && s5Collapse < 0.72;
     this.dom.s5Layer.classList.toggle('is-active', s5Active);
     this.dom.s5Layer.setAttribute('aria-hidden', s5Active ? 'false' : 'true');
-    if (!s5Active && this.activeProjectId) this.closeProjectPanel();
+    this.dom.s5Layer.style.opacity = s5Active ? (s5In * (1 - s5Collapse)).toFixed(3) : '0';
+
+    if (this.dom.s5DotHandle) {
+      const handleOn = s5Active && !this.activeProjectId;
+      this.dom.s5DotHandle.classList.toggle('is-active', handleOn);
+      this.dom.s5DotHandle.setAttribute('aria-hidden', handleOn ? 'false' : 'true');
+    }
+
+    if (!s5Active) {
+      if (this.activeProjectId) this.closeProjectPanel();
+      if (this.s5Dragging) {
+        this.s5Dragging = false;
+        this.s5PointerId = null;
+        document.body.classList.remove('is-grabbing');
+      }
+      if (p < 0.56) {
+        this.stage.state.s5Constellation = 0;
+        if (this.dom.s5Constellation) this.dom.s5Constellation.classList.remove('is-revealed');
+      }
+    } else if (this.allExplored && !this.activeProjectId && this.stage.state.s5Constellation < 0.99 && !this.s5ConstTween) {
+      this.stage.state.s5Constellation = 1.0;
+      if (this.dom.s5Constellation) this.dom.s5Constellation.classList.add('is-revealed');
+    }
 
     const s6Vis = smooth01((p - 0.915) / 0.075);
     this.dom.s6Layer.classList.toggle('is-active', s6Vis > 0.02);
@@ -1086,19 +1398,188 @@ export class TitleExperience {
     return (pxH / window.innerHeight) * 2 * Math.tan((44 * Math.PI) / 360) * 6.25;
   }
 
-  _syncPlanetButtons() {
-    if (!this.stage.s5Group.visible || this.stage.state.s5Collapse > 0.8) return;
-    const opacityBase = this.stage.state.s5Opacity * (1 - this.stage.state.s5Collapse);
+  _syncQuestionOverlays() {
+    const s = this.stage.state;
+    if (s.s5Opacity < 0.05 || s.s5Collapse > 0.82) return;
 
-    for (let i = 0; i < this.stage.planets.length; i++) {
-      const pl = this.stage.planets[i];
-      const hit = this.planetButtons[i];
-      if (!hit) continue;
-      const sc = this.stage.worldToScreen(pl.worldPos, this._planetPx);
-      hit.el.style.transform = `translate3d(${sc.x.toFixed(1)}px, ${sc.y.toFixed(1)}px, 0)`;
-      if (!hit.el.classList.contains('is-dimmed')) hit.el.style.opacity = opacityBase.toFixed(2);
-      else hit.el.style.opacity = '';
-      hit.el.style.zIndex = String(20 + Math.round(pl.group.position.z * 2));
+    const collapse = s.s5Collapse;
+    const isMob = this.profile.isMobile;
+    const activeId = this.activeProjectId;
+
+    // Keep dot glued to override during drag / active question / constellation mode
+    if (s.scrollDrift >= 0.62 && s.scrollDrift <= 0.85 && this.s5DotOverride.active) {
+      this.stage.pointWorld.set(this.s5DotOverride.x, this.s5DotOverride.y, this.s5DotOverride.z);
+    }
+
+    const dotPx = this.stage.worldToScreen(this.stage.pointWorld, this._s5DotPx);
+    if (this.dom.s5DotHandle) {
+      this.dom.s5DotHandle.style.transform = `translate3d(${dotPx.x.toFixed(1)}px, ${dotPx.y.toFixed(1)}px, 0)`;
+    }
+
+    // Center anchor for constellation / tether lines
+    const centerAnchor = this._s5AnchorPx;
+    if (this.allExplored && !activeId) {
+      centerAnchor.x = dotPx.x;
+      centerAnchor.y = dotPx.y;
+    } else {
+      centerAnchor.x = dotPx.x;
+      centerAnchor.y = dotPx.y;
+    }
+
+    // Position the 4 floating questions in 3D depth (desktop) or clean non-overlapping stack (mobile)
+    for (let i = 0; i < this.questionButtons.length; i++) {
+      const q = this.questionButtons[i];
+      const proj = q.project;
+      const isMe = proj.id === activeId;
+      let sx = 0, sy = 0, depthScale = 1.0;
+
+      if (isMe) {
+        sx = isMob ? window.innerWidth * 0.5 : (proj.depth.bubbleSide === 'left' ? window.innerWidth * 0.68 : window.innerWidth * 0.32);
+        sy = isMob ? window.innerHeight * 0.25 : window.innerHeight * 0.50;
+        depthScale = 1.04;
+      } else if (isMob) {
+        const floatY = this.profile.reducedMotion ? 0 : Math.sin(s.time * 0.9 + i * 1.45) * 4;
+        sx = window.innerWidth * (0.5 + proj.mobilePos.x);
+        sy = window.innerHeight * proj.mobilePos.y + floatY;
+        depthScale = 1.0;
+      } else {
+        const floatY = this.profile.reducedMotion ? 0 : Math.sin(s.time * 0.85 + i * 1.6) * 0.14;
+        // Give the «طالب» particle constellation wide undisputed breathing room once all 4 are explored!
+        const spreadX = (this.allExplored && !activeId) ? (proj.depth.x >= 0 ? 1.05 : -1.05) : 0;
+        const spreadY = (this.allExplored && !activeId) ? (proj.depth.y >= 0 ? 0.62 : -0.78) : 0;
+        q.worldPos.set(
+          WORLD.s5CenterX + proj.depth.x + spreadX,
+          WORLD.s5CenterY + proj.depth.y + spreadY + floatY,
+          proj.depth.z
+        );
+        const sc = this.stage.worldToScreen(q.worldPos, this._pointPx);
+        sx = sc.x;
+        sy = sc.y;
+        // True depth scale: closer z>0 feels slightly larger and crisper
+        depthScale = (1.0 + proj.depth.z * 0.085) * ((this.allExplored && !activeId) ? 0.88 : 1.0);
+      }
+
+      // Gently pull toward center dot as Scene 5 collapses into Scene 6
+      if (collapse > 0.01) {
+        sx = lerp(sx, dotPx.x, collapse * 0.85);
+        sy = lerp(sy, dotPx.y, collapse * 0.85);
+        depthScale *= (1 - collapse * 0.72);
+      }
+
+      const recededScale = (activeId && !isMe) ? 0.84 : 1.0;
+      q.screenX = sx;
+      q.screenY = sy;
+      q.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%) scale(${(depthScale * recededScale).toFixed(3)})`;
+
+      // Update live SVG line — stops cleanly at rim of dot & near edge of text/mechanism (zero stabbing!)
+      const lineObj = this.s5LinesEl[i];
+      if (lineObj) {
+        const isExplored = this.exploredIds.has(proj.id);
+        let x1 = dotPx.x, y1 = dotPx.y;
+        let x2 = sx, y2 = sy;
+        if (isMe) {
+          if (isMob) {
+            y1 = dotPx.y + 24;
+            y2 = sy - 54;
+          } else {
+            const sideDir = proj.depth.bubbleSide === 'left' ? 1 : -1;
+            x1 = dotPx.x - sideDir * 28;
+            x2 = sx + sideDir * 134;
+          }
+          lineObj.el.setAttribute('x1', x1.toFixed(1));
+          lineObj.el.setAttribute('y1', y1.toFixed(1));
+          lineObj.el.setAttribute('x2', x2.toFixed(1));
+          lineObj.el.setAttribute('y2', y2.toFixed(1));
+          lineObj.el.setAttribute('stroke', '#F5F7FF');
+          lineObj.el.setAttribute('stroke-width', '1.8');
+          lineObj.el.setAttribute('opacity', '0.84');
+        } else if ((this.allExplored || isExplored) && !activeId) {
+          if (this.allExplored) {
+            // Connect cleanly from each question to the nearest outer corner of «طالب» (zero slash through glyphs!)
+            const cx = window.innerWidth * 0.5;
+            const cy = window.innerHeight * 0.51;
+            const hw = isMob ? Math.min(window.innerWidth * 0.36, 150) : Math.min(window.innerWidth * 0.19, 275);
+            const hh = isMob ? 58 : 78;
+            x1 = cx + (proj.depth.x >= 0 ? hw : -hw);
+            y1 = cy + (proj.depth.y >= 0 ? -hh * 0.65 : hh * 0.72);
+            const dxL = x2 - x1;
+            const dyL = y2 - y1;
+            const distL = Math.hypot(dxL, dyL) || 1;
+            const trimEnd = Math.min(distL * 0.34, isMob ? 36 : 56);
+            x2 = x2 - (dxL / distL) * trimEnd;
+            y2 = y2 - (dyL / distL) * trimEnd;
+            lineObj.el.setAttribute('x1', x1.toFixed(1));
+            lineObj.el.setAttribute('y1', y1.toFixed(1));
+            lineObj.el.setAttribute('x2', x2.toFixed(1));
+            lineObj.el.setAttribute('y2', y2.toFixed(1));
+            lineObj.el.setAttribute('stroke', i % 2 === 0 ? '#3D5AFE' : 'rgba(245, 247, 255, 0.72)');
+            lineObj.el.setAttribute('stroke-width', '1.5');
+            lineObj.el.setAttribute('opacity', (0.72 * (1 - collapse)).toFixed(2));
+          } else {
+            x1 = window.innerWidth * 0.5;
+            y1 = window.innerHeight * 0.5;
+            const dxL = x2 - x1;
+            const dyL = y2 - y1;
+            const distL = Math.hypot(dxL, dyL) || 1;
+            const trimEnd = Math.min(distL * 0.35, isMob ? 34 : 52);
+            x2 = x2 - (dxL / distL) * trimEnd;
+            y2 = y2 - (dyL / distL) * trimEnd;
+            x1 = x1 + (dxL / distL) * 26;
+            y1 = y1 + (dyL / distL) * 26;
+            lineObj.el.setAttribute('x1', x1.toFixed(1));
+            lineObj.el.setAttribute('y1', y1.toFixed(1));
+            lineObj.el.setAttribute('x2', x2.toFixed(1));
+            lineObj.el.setAttribute('y2', y2.toFixed(1));
+            lineObj.el.setAttribute('stroke', '#3D5AFE');
+            lineObj.el.setAttribute('stroke-width', '1.25');
+            lineObj.el.setAttribute('opacity', (0.48 * (1 - collapse)).toFixed(2));
+          }
+        } else {
+          lineObj.el.setAttribute('opacity', '0');
+        }
+      }
+    }
+
+    // Bridge line connecting the active living mechanism directly into its liquid side bubble
+    if (this.s5PanelBridge) {
+      if (activeId) {
+        const aq = this.questionButtons.find((item) => item.project.id === activeId);
+        if (aq) {
+          if (isMob) {
+            this.s5PanelBridge.setAttribute('x1', aq.screenX.toFixed(1));
+            this.s5PanelBridge.setAttribute('y1', (aq.screenY + 56).toFixed(1));
+            this.s5PanelBridge.setAttribute('x2', (window.innerWidth * 0.5).toFixed(1));
+            this.s5PanelBridge.setAttribute('y2', (window.innerHeight * 0.60 - 122).toFixed(1));
+          } else {
+            const isLeft = aq.project.depth.bubbleSide === 'left';
+            const mechEdgeX = aq.screenX + (isLeft ? -128 : 128);
+            const panelRect = this.dom.projectPanel.getBoundingClientRect();
+            const panelEdgeX = isLeft ? panelRect.right : panelRect.left;
+            this.s5PanelBridge.setAttribute('x1', mechEdgeX.toFixed(1));
+            this.s5PanelBridge.setAttribute('y1', aq.screenY.toFixed(1));
+            this.s5PanelBridge.setAttribute('x2', panelEdgeX.toFixed(1));
+            this.s5PanelBridge.setAttribute('y2', aq.screenY.toFixed(1));
+          }
+          this.s5PanelBridge.setAttribute('opacity', (0.72 * (1 - collapse)).toFixed(2));
+        }
+      } else {
+        this.s5PanelBridge.setAttribute('opacity', '0');
+      }
+    }
+
+    // Drag tether line when dragging the gold dot towards a question
+    if (this.s5DragLine) {
+      if (this.s5Dragging) {
+        const originX = window.innerWidth * 0.5;
+        const originY = window.innerHeight * 0.5;
+        this.s5DragLine.setAttribute('x1', originX.toFixed(1));
+        this.s5DragLine.setAttribute('y1', originY.toFixed(1));
+        this.s5DragLine.setAttribute('x2', dotPx.x.toFixed(1));
+        this.s5DragLine.setAttribute('y2', dotPx.y.toFixed(1));
+        this.s5DragLine.setAttribute('opacity', '0.78');
+      } else {
+        this.s5DragLine.setAttribute('opacity', '0');
+      }
     }
   }
 
@@ -1231,7 +1712,7 @@ export class TitleExperience {
       this._syncInteractiveOverlay(armed);
     }
 
-    this._syncPlanetButtons();
+    this._syncQuestionOverlays();
 
     if (!s.frozen) {
       const dx = this.stage.pointWorld.x - this._lastTrailPos.x;

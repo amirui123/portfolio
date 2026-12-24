@@ -176,11 +176,38 @@
         </div>
       </div>
 
-      <!-- Scene 5: Orbiting glass sphere interactive hits & captions (populated by main.js from PROJECTS config) -->
+      <!-- Scene 5: "Every project is a question" — 4 questions floating at depths + live lines + living mechanism + liquid side bubble -->
       <div id="s5-layer" class="s5-layer" aria-label="پروژه‌ها" aria-hidden="true">
-        <div id="s5-planets" class="s5-planets"></div>
+        <!-- SVG layer drawing live lines from the gold dot to questions & final «طالب» constellation -->
+        <svg id="s5-lines" class="s5-lines" aria-hidden="true"></svg>
 
-        <!-- Single liquid-morph panel born directly from the active sphere (NO card grids!) -->
+        <!-- Final constellation reward shown after ALL 4 questions are explored -->
+        <div id="s5-constellation" class="s5-constellation" aria-hidden="true">
+          <span class="s5-constellation-word">طال&#x066E;</span>
+        </div>
+
+        <!-- Short visitor hint -->
+        <div id="s5-hint" class="s5-hint" role="status" aria-live="polite">
+          <span>نقطه طلایی رو روی یکی از سوال‌ها بکش — یا کلیک و Enter بزن</span>
+          <span class="s5-progress-dots" id="s5-progress-dots" aria-label="تعداد سوال‌های دیده‌شده">
+            <i></i><i></i><i></i><i></i>
+          </span>
+        </div>
+
+        <!-- Four floating Persian question nodes (populated by timeline.js) -->
+        <div id="s5-questions" class="s5-questions"></div>
+
+        <!-- Reusable pointer-captured drag handle over the gold dot in Scene 5 -->
+        <button
+          id="s5-dot-handle"
+          class="point-handle s5-dot-handle"
+          type="button"
+          aria-label="نقطه طلایی — آن را روی یکی از سوال‌ها بکشید"
+          tabindex="-1"
+          aria-hidden="true"
+        ></button>
+
+        <!-- Liquid bubble growing out of the active question's side with confirmed details -->
         <div id="project-panel" class="project-panel" role="dialog" aria-modal="false" aria-hidden="true">
           <button id="panel-close" class="panel-close" type="button" aria-label="بستن پنل پروژه">×</button>
           <div class="panel-head">
