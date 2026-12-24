@@ -120,3 +120,21 @@ SCENE 5 OVERRIDE: "Every project is a question" (supersedes orbiting glass spher
 - Show a short hint so visitors know what to do.
 - Only one mechanism animates at a time.
 - Keep 60fps, mobile, and reduced motion working.
+
+---
+
+SCENE 5 INTELLIGENT PARTICLE SWARM (reuses existing Three.js particle system; leaves Scenes 1–4 and 6 untouched)
+
+- ONE living particle swarm reacts continuously to HOW the pointer moves (smoothed velocity and stillness; touch acts as pointer on mobile):
+  - Slow: curious particles approach and orbit the cursor, spring-like, with a soft trail.
+  - Fast: burst away along the movement direction, then hesitantly return.
+  - Still for 1s: settle into orderly concentric rings, and the hovered project's shape completes itself.
+  - Click: a GPU ripple wave travels through the swarm.
+- Temperament & shape per project (Phase 1 builds FarBoo & Personal Agent first):
+  - FarBoo: every approach stacks particles one step higher, like growth (ascending steps of light).
+  - Personal Agent: nodes remember the visitor's path, predict it, and move there ahead of the cursor.
+  - (Next phase: Dynamic Island = liquid capsule stretching toward cursor; Learning AI = chaotic to ordered with interaction.)
+- Moving between projects flows the SAME particles smoothly from one shape into the next — never fade out and respawn.
+- Forces: attraction, repulsion, swirl, damping, and divergence-free curl noise blended smoothly with zero jitter.
+- GPU shader rendering for curl micro-drift, ripples, rings, color/energy shifts, soft glow halo, and trail fading; strictly `#000000`, `#F5F7FF`, `#3D5AFE` (zero `#FFB547` outside the hero dot).
+- Capped counts (lighter on mobile), 60fps target, reduced motion respected.

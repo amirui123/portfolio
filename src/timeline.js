@@ -70,6 +70,11 @@ export class TitleExperience {
     this.s5Dragging = false;
     this.s5PointerId = null;
     this.s5HoveredQId = null;
+    this.s5SwarmHoverId = null;
+    this.s5PtrScreen = { x: -999, y: -999, active: false };
+    this._s5SwarmWorld = stage.pointWorld.clone();
+    this._s5FarbooAnchor = { x: WORLD.s5CenterX + 3.3, y: WORLD.s5CenterY + 1.7 };
+    this._s5AgentAnchor = { x: WORLD.s5CenterX + 3.25, y: WORLD.s5CenterY - 1.55 };
     this.s5GrabOffsetPx = { x: 0, y: 0 };
     this.s5DotOverride = { active: false, x: WORLD.s5CenterX, y: WORLD.s5CenterY, z: 0.2 };
     this.s5DotTween = null;
@@ -1411,6 +1416,60 @@ export class TitleExperience {
       this.stage.pointWorld.set(this.s5DotOverride.x, this.s5DotOverride.y, this.s5DotOverride.z);
     }
 
+    // Update intelligent particle swarm project context (detect generous approach aura for FarBoo & Personal Agent)
+    if (this.stage.swarm && s.s5Opacity > 0.2 && s.s5Collapse < 0.72) {
+      let nearId = null;
+      if (this.s5PtrScreen.active) {
+        const pad = isMob ? 48 : 68;
+        for (const q of this.questionButtons) {
+          const r = q.el.getBoundingClientRect();
+          if (r.width === 0) continue;
+          if (
+            this.s5PtrScreen.x >= r.left - pad &&
+            this.s5PtrScreen.x <= r.right + pad &&
+            this.s5PtrScreen.y >= r.top - pad &&
+            this.s5PtrScreen.y <= r.bottom + pad
+          ) {
+            nearId = q.project.id;
+            break;
+          }
+        }
+      }
+      this.s5SwarmHoverId = nearId;
+
+      const fQ = this.questionButtons.find((item) => item.project.id === 'farboo');
+      const aQ = this.questionButtons.find((item) => item.project.id === 'personal-agent');
+      if (fQ) {
+        if (this.activeProjectId === 'farboo') {
+          this.stage.screenToWorld(fQ.screenX, fQ.screenY, 0.2, this._s5SwarmWorld);
+          this._s5FarbooAnchor.x = this._s5SwarmWorld.x;
+          this._s5FarbooAnchor.y = this._s5SwarmWorld.y;
+        } else {
+          // Offset cleanly below the question text so ascending growth steps frame it like a radiant pedestal!
+          this._s5FarbooAnchor.x = fQ.worldPos.x;
+          this._s5FarbooAnchor.y = fQ.worldPos.y - (isMob ? 0.9 : 1.18);
+        }
+      }
+      if (aQ) {
+        if (this.activeProjectId === 'personal-agent') {
+          this.stage.screenToWorld(aQ.screenX, aQ.screenY, 0.2, this._s5SwarmWorld);
+          this._s5AgentAnchor.x = this._s5SwarmWorld.x;
+          this._s5AgentAnchor.y = this._s5SwarmWorld.y;
+        } else {
+          // Offset cleanly above the question text so the neural triad & prediction ribbon never cross glyphs!
+          this._s5AgentAnchor.x = aQ.worldPos.x;
+          this._s5AgentAnchor.y = aQ.worldPos.y + (isMob ? 0.9 : 1.25);
+        }
+      }
+      this.stage.swarm.setProjectContext({
+        hoveredId: nearId,
+        activeId: this.activeProjectId,
+        farbooAnchor: this._s5FarbooAnchor,
+        agentAnchor: this._s5AgentAnchor,
+        constellationMode: this.allExplored && !this.activeProjectId,
+      });
+    }
+
     const dotPx = this.stage.worldToScreen(this.stage.pointWorld, this._s5DotPx);
     if (this.dom.s5DotHandle) {
       this.dom.s5DotHandle.style.transform = `translate3d(${dotPx.x.toFixed(1)}px, ${dotPx.y.toFixed(1)}px, 0)`;
@@ -1613,7 +1672,28 @@ export class TitleExperience {
       const ny = (e.clientY / window.innerHeight) * 2 - 1;
       this._parallaxTargetX = nx * (this.profile.isMobile ? 0.06 : 0.16);
       this._parallaxTargetY = -ny * (this.profile.isMobile ? 0.04 : 0.10);
+
+      // Feed smoothed live pointer (mouse & touch) into Scene 5 intelligent particle swarm
+      this.s5PtrScreen.x = e.clientX;
+      this.s5PtrScreen.y = e.clientY;
+      this.s5PtrScreen.active = true;
+      if (this.stage.swarm && this.stage.state.s5Opacity > 0.2 && this.stage.state.s5Collapse < 0.72) {
+        this.stage.screenToWorld(e.clientX, e.clientY, 0.25, this._s5SwarmWorld);
+        this.stage.swarm.setPointerWorld(this._s5SwarmWorld.x, this._s5SwarmWorld.y);
+      }
     }, { passive: true });
+
+    // Touch tap/start acts as pointer + click fires radial GPU ripple through Scene 5 swarm (capture phase so center dot handle never swallows it!)
+    window.addEventListener('pointerdown', (e) => {
+      this.s5PtrScreen.x = e.clientX;
+      this.s5PtrScreen.y = e.clientY;
+      this.s5PtrScreen.active = true;
+      if (this.stage.swarm && this.stage.state.s5Opacity > 0.2 && this.stage.state.s5Collapse < 0.72) {
+        this.stage.screenToWorld(e.clientX, e.clientY, 0.25, this._s5SwarmWorld);
+        this.stage.swarm.setPointerWorld(this._s5SwarmWorld.x, this._s5SwarmWorld.y);
+        this.stage.swarm.triggerRipple(this._s5SwarmWorld.x, this._s5SwarmWorld.y);
+      }
+    }, { passive: true, capture: true });
 
     const h = this.dom.pointHandle;
     h.addEventListener('pointerdown', (e) => {

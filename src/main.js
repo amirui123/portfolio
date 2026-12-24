@@ -113,6 +113,7 @@ function exposeDiagnostics(stage, experience, profile, fontInfo, wordData) {
       exploredProjects: [...experience.exploredIds],
       allExploredConstellation: experience.allExplored,
       activeProjectId: experience.activeProjectId,
+      swarm: stage.swarm ? stage.swarm.getDiagnostics() : null,
       timestamps: experience.metrics.timestamps,
       particleCount: wordData.count,
       dustCount: stage.dustMaxCount,

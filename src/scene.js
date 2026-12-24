@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { COLORS, WORLD } from './config.js';
 import { buildAIShape, buildCodeShape, buildInventShape } from './shapes.js';
+import { IntelligentSwarm } from './swarm.js';
 import {
   BACKGROUND_FLOOD_VERT,
   BACKGROUND_FLOOD_FRAG,
@@ -231,8 +232,9 @@ export class PortfolioStage {
     this.gridLines.visible = false;
     this.scene.add(this.gridLines);
 
-    // 4. Scene 5 reuses the existing hero #FFB547 dot, dust field, and canvas-sampled wordPoints
-    //    particle system (no orbiting spheres; «طالٮ» crystallizes in deep space once all 4 are explored).
+    // 4. Scene 5 intelligent living particle swarm (reuses exact sRGB palette & ShaderMaterial;
+    //    ONE continuous swarm for FarBoo, Personal Agent, and ambient reactivity).
+    this.swarm = new IntelligentSwarm(this.scene, this.profile, this.pixelRatio);
 
     // 5. Shockwave plane
     this.shockMat = new THREE.ShaderMaterial({
@@ -392,6 +394,7 @@ export class PortfolioStage {
     this.dustMat.uniforms.uPixelRatio.value = this.pixelRatio;
     this.trailMat.uniforms.uPixelRatio.value = this.pixelRatio;
     if (this.wordMat) this.wordMat.uniforms.uPixelRatio.value = this.pixelRatio;
+    if (this.swarm) this.swarm.setPixelRatio(this.pixelRatio);
   }
 
   _updateWordLayout() {
@@ -622,6 +625,10 @@ export class PortfolioStage {
         this.wordMat.uniforms.uMorphPhase.value = this.state.morphPhase;
         this.wordMat.uniforms.uFallScatter.value = this.state.fallScatter;
       }
+    }
+
+    if (this.swarm) {
+      this.swarm.update(dt, this.state.time, this.state.s5Opacity, this.state.s5Collapse);
     }
 
     this.renderer.render(this.scene, this.camera);

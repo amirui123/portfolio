@@ -494,3 +494,158 @@ export const MOTIF_PARTICLES_FRAG = /* glsl */ `
     gl_FragColor = vec4(col, a);
   }
 `;
+
+// ==========================================================================
+// SCENE 5 INTELLIGENT LIVING SWARM SHADERS (GPU ripples, glow, curl shimmer,
+// velocity energy shift, and fading comet trails — strictly #F5F7FF & #3D5AFE)
+// ==========================================================================
+export const SWARM_VERT = /* glsl */ `
+  attribute float aSeed;
+  attribute float aRole;   // 0 = ambient/core, 1 = scout/predictive, 2 = step-top sparkle
+  attribute float aSpeed;  // normalized particle speed (0..1+)
+
+  uniform float uPixelRatio;
+  uniform float uPointSize;
+  uniform float uTime;
+  uniform float uOpacity;
+  uniform float uStillFactor;
+  uniform float uFastFactor;
+  uniform float uAgentWeight;
+  uniform vec2 uRipple0Origin;
+  uniform float uRipple0Age;
+  uniform vec2 uRipple1Origin;
+  uniform float uRipple1Age;
+
+  varying float vAlpha;
+  varying float vBlueMix;
+  varying float vSpark;
+
+  void main() {
+    vec3 pos = position;
+
+    // Subtle GPU-side harmonic curl micro-shimmer (zero jitter, fades when locked in orderly rings)
+    float shimmerAmp = (1.0 - uStillFactor * 0.78) * 0.035;
+    pos.x += sin(uTime * 1.65 + pos.y * 1.9 + aSeed * 31.4) * shimmerAmp;
+    pos.y += cos(uTime * 1.45 + pos.x * 1.8 + aSeed * 27.1) * shimmerAmp;
+
+    // Dual GPU radial click ripple waves traveling smoothly through the swarm
+    float rippleEnergy = 0.0;
+    if (uRipple0Age > 0.0 && uRipple0Age < 1.6) {
+      vec2 d0 = pos.xy - uRipple0Origin;
+      float r0 = length(d0);
+      float waveR0 = uRipple0Age * 6.2;
+      float band0 = exp(-pow((r0 - waveR0) / 0.42, 2.0)) * (1.0 - uRipple0Age / 1.6);
+      vec2 dir0 = d0 / max(r0, 0.05);
+      pos.xy += dir0 * band0 * 0.78;
+      pos.z += band0 * 0.65;
+      rippleEnergy = max(rippleEnergy, band0 * 1.4);
+    }
+    if (uRipple1Age > 0.0 && uRipple1Age < 1.6) {
+      vec2 d1 = pos.xy - uRipple1Origin;
+      float r1 = length(d1);
+      float waveR1 = uRipple1Age * 6.2;
+      float band1 = exp(-pow((r1 - waveR1) / 0.42, 2.0)) * (1.0 - uRipple1Age / 1.6);
+      vec2 dir1 = d1 / max(r1, 0.05);
+      pos.xy += dir1 * band1 * 0.78;
+      pos.z += band1 * 0.65;
+      rippleEnergy = max(rippleEnergy, band1 * 1.4);
+    }
+
+    vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
+    gl_Position = projectionMatrix * mvPos;
+
+    float scoutBoost = (aRole > 0.5 && aRole < 1.5) ? uAgentWeight * 0.55 : 0.0;
+    float sparkBoost = (aRole > 1.5) ? 0.35 : 0.0;
+    float speedClamped = clamp(aSpeed, 0.0, 1.4);
+
+    float pSize = uPointSize * (0.78 + aSeed * 0.48 + speedClamped * 0.36 + rippleEnergy * 0.95 + scoutBoost + sparkBoost);
+    gl_PointSize = clamp(pSize * uPixelRatio * (11.2 / max(2.0, -mvPos.z)), 1.8, 12.5);
+
+    // Electric blue outer / fast wake -> cold white #F5F7FF core / still orderly ring / ripple crest
+    vBlueMix = clamp(
+      (0.32 + 0.42 * (1.0 - aSeed)) * (1.0 - uStillFactor * 0.45)
+        + uFastFactor * 0.25 * (1.0 - speedClamped * 0.4)
+        - rippleEnergy * 0.65
+        - scoutBoost * 0.55,
+      0.06,
+      0.92
+    );
+    vSpark = clamp(rippleEnergy * 0.95 + speedClamped * 0.22 + scoutBoost * 0.55 + sparkBoost * 0.35, 0.0, 1.0);
+
+    float twinkle = 0.88 + 0.12 * sin(uTime * (2.0 + aSeed * 2.2) + aSeed * 43.0);
+    vAlpha = clamp((0.52 + 0.36 * uStillFactor + speedClamped * 0.24 + rippleEnergy * 0.35 + scoutBoost * 0.2) * twinkle * uOpacity, 0.0, 1.0);
+  }
+`;
+
+export const SWARM_FRAG = /* glsl */ `
+  uniform vec3 uWhite; // #F5F7FF exact sRGB
+  uniform vec3 uBlue;  // #3D5AFE exact sRGB
+  varying float vAlpha;
+  varying float vBlueMix;
+  varying float vSpark;
+
+  void main() {
+    float r = length(gl_PointCoord - 0.5);
+    if (r > 0.5) discard;
+    float core = smoothstep(0.28, 0.04, r);
+    float halo = exp(-r * 6.8) * 0.56;
+    float a = clamp(core * 0.9 + halo, 0.0, 1.0) * vAlpha;
+    if (a < 0.005) discard;
+
+    vec3 col = mix(uWhite, uBlue, vBlueMix);
+    col = mix(col, uWhite, vSpark * 0.58);
+    gl_FragColor = vec4(col, a);
+  }
+`;
+
+export const SWARM_TRAIL_VERT = /* glsl */ `
+  attribute float aLife; // 0..1 fading history sample
+  uniform float uPixelRatio;
+  uniform float uPointSize;
+  uniform float uOpacity;
+  varying float vLife;
+
+  void main() {
+    vLife = aLife * uOpacity;
+    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * mvPos;
+    gl_PointSize = clamp(uPointSize * mix(0.25, 0.82, aLife) * uPixelRatio * (11.2 / max(2.2, -mvPos.z)), 1.2, 8.5);
+  }
+`;
+
+export const SWARM_TRAIL_FRAG = /* glsl */ `
+  uniform vec3 uWhite;
+  uniform vec3 uBlue;
+  varying float vLife;
+
+  void main() {
+    float r = length(gl_PointCoord - 0.5);
+    if (r > 0.5) discard;
+    float a = exp(-r * r * 10.5) * pow(vLife, 1.3) * 0.56;
+    if (a < 0.004) discard;
+    vec3 col = mix(uBlue, uWhite, vLife * 0.72);
+    gl_FragColor = vec4(col, a);
+  }
+`;
+
+export const AGENT_MEMORY_LINE_VERT = /* glsl */ `
+  attribute float aProgress; // 0 (oldest memory) -> 1 (predicted future head)
+  varying float vProgress;
+  void main() {
+    vProgress = aProgress;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+export const AGENT_MEMORY_LINE_FRAG = /* glsl */ `
+  uniform vec3 uWhite;
+  uniform vec3 uBlue;
+  uniform float uOpacity;
+  varying float vProgress;
+  void main() {
+    float a = smoothstep(0.0, 0.25, vProgress) * (1.0 - smoothstep(0.92, 1.0, vProgress)) * uOpacity;
+    if (a < 0.005) discard;
+    vec3 col = mix(uBlue, uWhite, smoothstep(0.55, 0.92, vProgress));
+    gl_FragColor = vec4(col, a);
+  }
+`;
