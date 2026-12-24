@@ -200,22 +200,39 @@ async function boot() {
   });
 
   let resizeTimer = 0;
-  window.addEventListener('resize', () => {
+  let lastLayoutW = window.innerWidth;
+  let lastLayoutH = window.innerHeight;
+  let lastIsLandscape = window.innerWidth > window.innerHeight;
+  const handleLayoutChange = (force = false) => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
+      const nw = window.innerWidth;
+      const nh = window.innerHeight;
+      const isLand = nw > nh;
+      // Ignore vertical-only mobile address-bar show/hide resizes so nothing jumps!
+      if (!force && profile.isMobile && nw === lastLayoutW && isLand === lastIsLandscape && Math.abs(nh - lastLayoutH) < 130) {
+        return;
+      }
+      lastLayoutW = nw;
+      lastLayoutH = nh;
+      lastIsLandscape = isLand;
+
       stage.resize();
       if (experience.dropped) {
         if (stage.state.scrollDrift <= 0.002) {
           stage.pointWorld.copy(stage.dotWorldTarget);
         } else {
           experience._applyContinuousScroll(stage.state.scrollDrift);
+          if (experience.s5State.inScene) experience._syncQuestionOverlays();
         }
       } else if (experience.interactiveReady) {
         experience._syncInteractiveOverlay(false);
       }
       if (window.ScrollTrigger) window.ScrollTrigger.refresh();
     }, 120);
-  });
+  };
+  window.addEventListener('resize', () => handleLayoutChange(false), { passive: true });
+  window.addEventListener('orientationchange', () => handleLayoutChange(true), { passive: true });
 
   const fontInfo = await waitForFonts();
   const wordData = samplePersianWordParticles({

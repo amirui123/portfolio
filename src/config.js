@@ -32,7 +32,7 @@ export const PROJECTS = [
     hosting: 'GitHub Pages',
     link: 'https://amirui123.github.io/jjli/',
     depth: { x: 3.3, y: 1.7, z: 0.9, bubbleSide: 'left' },
-    mobilePos: { x: 0.05, y: 0.22 },
+    mobilePos: { x: 0, y: 0.21 },
   },
   {
     id: 'dynamic-island',
@@ -42,7 +42,7 @@ export const PROJECTS = [
     description: 'نوار هوشمند بالای صفحه برای ویندوز: ساعت، موزیک، اعلان و اسکرین‌شات',
     status: 'در حال طراحی و توسعه',
     depth: { x: -3.5, y: 1.15, z: -0.6, bubbleSide: 'right' },
-    mobilePos: { x: -0.05, y: 0.37 },
+    mobilePos: { x: 0, y: 0.34 },
   },
   {
     id: 'personal-agent',
@@ -53,7 +53,7 @@ export const PROJECTS = [
     tools: 'Hermes Desktop، Groq، Gemini',
     status: 'در حال توسعه',
     depth: { x: 3.25, y: -1.55, z: 0.4, bubbleSide: 'left' },
-    mobilePos: { x: 0.04, y: 0.66 },
+    mobilePos: { x: 0, y: 0.65 },
   },
   {
     id: 'learning-ai',
@@ -63,7 +63,7 @@ export const PROJECTS = [
     description: 'یک هوش مصنوعی یادگیرنده با رابط کاربری خودش',
     status: 'در حال توسعه',
     depth: { x: -3.35, y: -1.9, z: -1.0, bubbleSide: 'right' },
-    mobilePos: { x: -0.04, y: 0.81 },
+    mobilePos: { x: 0, y: 0.78 },
   },
 ];
 
@@ -93,14 +93,42 @@ export const INTERACTION = {
   armRadiusMobile: 112,
 };
 
-// Continuous 3D world layout (Scenes 2 -> 3 -> 4 -> 5 -> 6)
+// Continuous 3D world layout (desktop stays horizontal+vertical; phones flow strictly vertically!)
 export const WORLD = {
-  s3CenterX: 10.2,    // Scene 3: right of «طالب»
-  s4CenterY: -10.4,   // Scene 4: straight below Scene 3
-  s5CenterX: -12.5,   // Scene 5: pan left & pull far out!
+  s3CenterX: 10.2,    // Scene 3 desktop: right of «طالب»
+  s4CenterY: -10.4,   // Scene 4 desktop: straight below Scene 3
+  s5CenterX: -12.5,   // Scene 5 desktop: pan left & pull far out!
   s5CenterY: -10.4,
-  s5SkipProgress: 0.72, // Skip jumps straight to Scene 5 solar system
+  // Mobile strictly vertical journey (no dizzying horizontal pans on narrow phone screens!)
+  mS3CenterX: 0,
+  mS3CenterY: -9.2,
+  mS4CenterX: 0,
+  mS4CenterY: -18.4,
+  mS5CenterX: 0,
+  mS5CenterY: -27.8,
+  s5SkipProgress: 0.72, // Skip jumps straight to Scene 5 projects
 };
+
+export function getSceneCoords(isMobile) {
+  if (isMobile) {
+    return {
+      s3x: WORLD.mS3CenterX,
+      s3y: WORLD.mS3CenterY,
+      s4x: WORLD.mS4CenterX,
+      s4y: WORLD.mS4CenterY,
+      s5x: WORLD.mS5CenterX,
+      s5y: WORLD.mS5CenterY,
+    };
+  }
+  return {
+    s3x: WORLD.s3CenterX,
+    s3y: 0,
+    s4x: WORLD.s3CenterX,
+    s4y: WORLD.s4CenterY,
+    s5x: WORLD.s5CenterX,
+    s5y: WORLD.s5CenterY,
+  };
+}
 
 export function detectDeviceProfile() {
   const isMobile =
@@ -115,9 +143,9 @@ export function detectDeviceProfile() {
     isLowPower,
     reducedMotion,
     dprCap: isMobile ? 1.25 : 1.5,
-    wordParticles: isMobile ? 1150 : isLowPower ? 1650 : 2200,
-    dustParticles: isMobile ? 100 : isLowPower ? 160 : 240,
+    wordParticles: isMobile ? 950 : isLowPower ? 1650 : 2200,
+    dustParticles: isMobile ? 72 : isLowPower ? 160 : 240,
     sphereParticles: isMobile ? 64 : 112,
-    trailLength: isMobile ? 24 : 34,
+    trailLength: isMobile ? 20 : 34,
   };
 }

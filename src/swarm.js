@@ -4,7 +4,7 @@
 // Phase 1 temperaments: FarBoo (stacking growth steps) & Personal Agent (path memory + prediction).
 
 import * as THREE from 'three';
-import { COLORS, WORLD } from './config.js';
+import { COLORS, getSceneCoords } from './config.js';
 import {
   SWARM_VERT,
   SWARM_FRAG,
@@ -56,8 +56,9 @@ export class IntelligentSwarm {
     this.trailEchoes = profile.isMobile ? 4 : 6;
     this.trailStride = profile.isMobile ? 160 : 280; // Leading curious particles leave soft comet trails
 
-    this.cx = WORLD.s5CenterX;
-    this.cy = WORLD.s5CenterY;
+    const s5c = getSceneCoords(profile.isMobile);
+    this.cx = s5c.s5x;
+    this.cy = s5c.s5y;
 
     // Typed-array physics state (ZERO per-frame allocations!)
     this.pos = new Float32Array(this.count * 3);
@@ -348,6 +349,22 @@ export class IntelligentSwarm {
     this.scene.add(this.memLine);
   }
 
+  setCenter(cx, cy) {
+    if (cx === this.cx && cy === this.cy) return;
+    const dx = cx - this.cx;
+    const dy = cy - this.cy;
+    this.cx = cx;
+    this.cy = cy;
+    this.rawPtrX += dx; this.rawPtrY += dy;
+    this.ptrX += dx; this.ptrY += dy;
+    this.prevPtrX += dx; this.prevPtrY += dy;
+    this.predictedX += dx; this.predictedY += dy;
+    this.farbooAnchor.x += dx; this.farbooAnchor.y += dy;
+    this.agentAnchor.x += dx; this.agentAnchor.y += dy;
+    for (let k = 0; k < 4; k++) { this.fourAnchors[k].x += dx; this.fourAnchors[k].y += dy; }
+    for (let i = 0; i < this.count; i++) { this.pos[i * 3] += dx; this.pos[i * 3 + 1] += dy; }
+  }
+
   setPixelRatio(dpr) {
     this.pixelRatio = dpr;
     this.mat.uniforms.uPixelRatio.value = dpr;
@@ -428,6 +445,8 @@ export class IntelligentSwarm {
     this.smoothVy = 0;
     this.smoothAx = 0;
     this.smoothAy = 0;
+    this.memCount = 0;
+    this.memHead = 0;
     this.ripples[0].age = 9.9;
     this.ripples[1].age = 9.9;
     if (anchors && anchors.length === 4) {

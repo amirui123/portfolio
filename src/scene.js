@@ -7,7 +7,7 @@
 //   Scene 6:    everything collapses into the calm solitary dot
 
 import * as THREE from 'three';
-import { COLORS, WORLD } from './config.js';
+import { COLORS, getSceneCoords } from './config.js';
 import { buildAIShape, buildCodeShape, buildInventShape } from './shapes.js';
 import { IntelligentSwarm } from './swarm.js';
 import {
@@ -159,7 +159,8 @@ export class PortfolioStage {
     this.bgMesh.frustumCulled = false;
     this.scene.add(this.bgMesh);
 
-    // 2. Depth dust spanning Scenes 1–6
+    // 2. Depth dust spanning Scenes 1–6 (vertical bands on mobile, horizontal+vertical on desktop)
+    const coords = getSceneCoords(this.profile.isMobile);
     const dCount = this.profile.dustParticles;
     const dPos = new Float32Array(dCount * 3);
     const dSeeds = new Float32Array(dCount);
@@ -170,14 +171,14 @@ export class PortfolioStage {
         dPos[i * 3] = (Math.random() - 0.5) * 18;
         dPos[i * 3 + 1] = (Math.random() - 0.5) * 11;
       } else if (band === 1) {
-        dPos[i * 3] = WORLD.s3CenterX + (Math.random() - 0.5) * 18;
-        dPos[i * 3 + 1] = (Math.random() - 0.5) * 11;
+        dPos[i * 3] = coords.s3x + (Math.random() - 0.5) * 18;
+        dPos[i * 3 + 1] = coords.s3y + (Math.random() - 0.5) * 11;
       } else if (band === 2) {
-        dPos[i * 3] = WORLD.s3CenterX + (Math.random() - 0.5) * 16;
-        dPos[i * 3 + 1] = WORLD.s4CenterY + (Math.random() - 0.25) * 18;
+        dPos[i * 3] = coords.s4x + (Math.random() - 0.5) * 16;
+        dPos[i * 3 + 1] = coords.s4y + (Math.random() - 0.25) * 18;
       } else {
-        dPos[i * 3] = WORLD.s5CenterX + (Math.random() - 0.5) * 26;
-        dPos[i * 3 + 1] = WORLD.s5CenterY + (Math.random() - 0.5) * 18;
+        dPos[i * 3] = coords.s5x + (Math.random() - 0.5) * 26;
+        dPos[i * 3 + 1] = coords.s5y + (Math.random() - 0.5) * 18;
       }
       dPos[i * 3 + 2] = -9.0 + Math.random() * 10.5;
       dSeeds[i] = Math.random();
@@ -211,8 +212,8 @@ export class PortfolioStage {
 
     // 3. Faint architectural 3D grid lines for Scene 4 fall/hold
     const lineVerts = [];
-    const gy = WORLD.s4CenterY;
-    const gx = WORLD.s3CenterX;
+    const gy = coords.s4y;
+    const gx = coords.s4x;
     for (let i = -6; i <= 6; i++) {
       lineVerts.push(gx + i * 1.4, gy + 7.5, -2.5, gx + i * 1.4, gy - 4.5, -2.5);
     }
@@ -231,6 +232,8 @@ export class PortfolioStage {
     this.gridLines.renderOrder = 1;
     this.gridLines.visible = false;
     this.scene.add(this.gridLines);
+    this.coords = coords;
+    this._initGridOrigin = { x: coords.s4x, y: coords.s4y };
 
     // 4. Scene 5 intelligent living particle swarm (reuses exact sRGB palette & ShaderMaterial;
     //    ONE continuous swarm for FarBoo, Personal Agent, ambient reactivity, AND «طالب» finale).
@@ -405,6 +408,7 @@ export class PortfolioStage {
     this.trailMat.uniforms.uPixelRatio.value = this.pixelRatio;
     if (this.wordMat) this.wordMat.uniforms.uPixelRatio.value = this.pixelRatio;
     if (this.swarm) {
+      this.swarm.setCenter(getSceneCoords(this.profile.isMobile).s5x, getSceneCoords(this.profile.isMobile).s5y);
       this.swarm.setPixelRatio(this.pixelRatio);
       this.swarm.talabScale = this.profile.isMobile ? 3.6 : 5.0;
     }
@@ -454,9 +458,10 @@ export class PortfolioStage {
   }
 
   getS5ConstellationDotPos(out) {
-    if (!this.wordData) return out.set(WORLD.s5CenterX, WORLD.s5CenterY - 0.5, 0.2);
-    const cx = WORLD.s5CenterX + this.wordData.dotNormalized.x * this.s5ConstellationScale;
-    const cy = WORLD.s5CenterY - 0.08 + this.wordData.dotNormalized.y * this.s5ConstellationScale;
+    const c = getSceneCoords(this.profile.isMobile);
+    if (!this.wordData) return out.set(c.s5x, c.s5y - 0.5, 0.2);
+    const cx = c.s5x + this.wordData.dotNormalized.x * this.s5ConstellationScale;
+    const cy = c.s5y - 0.08 + this.wordData.dotNormalized.y * this.s5ConstellationScale;
     return out.set(cx, cy, 0.2);
   }
 
@@ -495,7 +500,17 @@ export class PortfolioStage {
   resize() {
     this.width = window.innerWidth;
     this.height = window.innerHeight;
-    this.profile.isMobile = this.width < 768 || window.matchMedia('(pointer: coarse)').matches;
+    const nextMobile = this.width < 768 || window.matchMedia('(pointer: coarse)').matches;
+    const changedMode = nextMobile !== this.profile.isMobile;
+    this.profile.isMobile = nextMobile;
+    this.coords = getSceneCoords(nextMobile);
+    if (changedMode && this.gridLines && this._initGridOrigin) {
+      this.gridLines.position.set(
+        this.coords.s4x - this._initGridOrigin.x,
+        this.coords.s4y - this._initGridOrigin.y,
+        0
+      );
+    }
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
     this._resize();
@@ -600,7 +615,7 @@ export class PortfolioStage {
       const showConstellation = this.state.s5Constellation > 0.01 && this.state.s5Collapse < 0.99;
       this.wordPoints.visible = this.state.fallScatter < 0.99 || showConstellation;
       if (showConstellation) {
-        this.wordPoints.position.set(WORLD.s5CenterX, WORLD.s5CenterY - 0.08, 0);
+        this.wordPoints.position.set(this.coords.s5x, this.coords.s5y - 0.08, 0);
         this.wordMat.uniforms.uTime.value = this.state.time;
         this.wordMat.uniforms.uForm.value = this.state.s5Constellation;
         this.wordMat.uniforms.uWordScale.value = this.s5ConstellationScale;
