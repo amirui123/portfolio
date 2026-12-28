@@ -148,3 +148,19 @@ SCENE 5 DISCOVERY FLOW & BULLETPROOF SCROLL
 - Finale plays once automatically; a small «دوباره ببین» button replays it.
 - Single canonical state object (`openedIds`, `finaleDone`, `finalePhase`, `activePanelId`, `inScene`) — scrolling never resets it.
 - Single dedicated Scene 5 `ScrollTrigger` (`invalidateOnRefresh: true`, `onEnter`, `onEnterBack`, `onLeave`, `onLeaveBack`). On leave: close panels synchronously, kill running Scene 5 tweens, pause Scene 5 swarm/render activity. On re-enter from either direction: rebuild positions deterministically from state.
+
+---
+
+MOBILE QUALITY PARITY & MOBILE-SPECIFIC DESIGN OVERRIDE (supersedes any "lighter mobile version" rule above; leaves desktop unchanged; keeps native vertical scrolling working)
+
+- **SHARPNESS:** `pixelRatio = min(devicePixelRatio, 2)` on mobile (`dprCap: 2.0`). Canvas sized cleanly on load, rotate, and resize. Mobile starts at full quality (`qualityTier = 0`, `uHighQuality = 1.0`, full volumetric blue wash, full dust, full particle density). Aspect-correct uniform film grain (no landscape UV stretching on portrait). Particle/glow sizing scaled for Retina DPR and mobile `cameraZ = 14.2`.
+- **SMOOTHNESS:** Keep full quality by default on mobile; reduce **particle count** ONLY if sustained FPS stays `< 45` — **never drop resolution (`pixelRatio`) first**. Pause Scene 5 swarm offscreen.
+- **MOBILE-SPECIFIC LAYOUT (`360×640` – `430×932`, consistent `20px` side margins):**
+  - Smaller, balanced type and shapes with `20px` side margins and clear breathing room; **only «طالب» fills `~90%` width**, everything else stays compact.
+  - Intro Shots 1–4: short lines stacked in the center, gold dot clamped strictly inside the visible frame, hollow outline trails kept strictly inside `20px` side margins.
+  - Scene 4: `3×3` hairline grid with `20px` side margins; loose falling words clamped inside `20px` margins.
+  - Scene 5 Projects: compact **vertical constellation** — four nodes joined by **one continuous luminous SVG light path**, scrolling node-to-node as the gold dot glides along the path and highlights the closest node. Tapping a node brings it forward, plays its living mechanism in the upper half (other questions fade out cleanly instead of smearing behind the swarm), and opens its details in a bottom sheet (`~50dvh` default with an expand handle to full-height `~92dvh`, `48×48px` close button). Finale (`4/4` → `«طالب»`) routes lines cleanly along outer `20px` margin corridors so no line ever crosses text, with dense `~90%`-width particle `«طالٮ»`.
+  - Controls (sound toggle, skip while active) sit within thumb reach at the bottom safe area (hidden cleanly behind open bottom sheet).
+- **SAME CHOREOGRAPHY:** Every entrance, collision, burst, and project mechanism runs on mobile with identical timing and easing.
+- **TOUCH REPLACES MOUSE:** Resting finger attracts & orbits particles (`pointerActive` lingers ~1.8s after release); fast swipe bursts particles along movement direction while vertical scrolling ALWAYS wins (`passive: true`, zero `preventDefault()`); tap fires radial GPU ripple. Short haptic tick (`navigator.vibrate(20)`) on Scene 2 dot drop where supported.
+- **PUBLISHING GATE:** Publish (`git push`) only after explicit user approval of side-by-side desktop & `360`/`390`/`430` mobile verification recordings.

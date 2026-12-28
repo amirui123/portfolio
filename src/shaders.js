@@ -21,8 +21,11 @@ export const BACKGROUND_FLOOD_FRAG = /* glsl */ `
   uniform float uGrain;       // subtle cinema grain integrated here (0 extra passes!)
   uniform float uHighQuality; // 1 = subtle 2-octave texture, 0 = cheapest smooth wash
 
+  // Trig-free Dave Hoskins hash: eliminates float16 diagonal sin() banding on mobile & desktop GPUs!
   float hash(vec2 p) {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
   }
 
   float noise(vec2 p) {
@@ -74,9 +77,12 @@ export const BACKGROUND_FLOOD_FRAG = /* glsl */ `
       col += uWhite * exp(-length((screenUv - vec2(0.5, 0.52)) * vec2(uAspect * 0.85, 2.1)) * 2.8) * 0.03 * uFlood;
     }
 
-    // Subtle integrated 24fps 35mm grain (zero extra render pass)
+    // Subtle integrated 24fps 35mm grain (aspect-correct so portrait stays crisp & streak-free!)
     float frameSeed = floor(uTime * 24.0) * 0.019;
-    float g = (hash(screenUv * vec2(854.0, 480.0) + frameSeed) - 0.5) * uGrain;
+    vec2 grainScale = (uAspect >= 1.0)
+      ? vec2(854.0, 480.0)
+      : vec2(480.0, 480.0 / max(0.35, uAspect));
+    float g = (hash(screenUv * grainScale + frameSeed) - 0.5) * uGrain;
     col = max(col + g, 0.0);
 
     gl_FragColor = vec4(col, 1.0);
@@ -217,7 +223,7 @@ export const WORD_PARTICLES_VERT = /* glsl */ `
 
     float sizeFactor = mix(1.06, 0.94, aEdge) + shockBoost * 0.55 + uImpactFlash * 0.28 + uSculptMix * 0.14;
     float distanceAtten = 6.2 / max(1.2, -mvPos.z);
-    gl_PointSize = clamp(uPointBase * sizeFactor * uPixelRatio * distanceAtten, 1.8, 9.5);
+    gl_PointSize = clamp(uPointBase * sizeFactor * uPixelRatio * distanceAtten, 1.8, 9.5 * max(1.0, uPixelRatio * 0.62));
 
     float twinkle = 0.90 + 0.10 * sin(uTime * (1.7 + aSeed * 2.1) + aSeed * 50.0);
     vAlpha = smoothstep(0.02, 0.28, localForm) * twinkle * mix(0.84, 1.0, aEdge) * nearFade * fallFade;
@@ -270,7 +276,7 @@ export const DUST_VERT = /* glsl */ `
 
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPos;
-    gl_PointSize = clamp(aSize * uPixelRatio * (6.0 / max(1.5, -mvPos.z)), 1.2, 5.5);
+    gl_PointSize = clamp(aSize * uPixelRatio * (6.0 / max(1.5, -mvPos.z)), 1.2, max(5.5, 4.2 * uPixelRatio));
 
     float depthFade = smoothstep(-12.5, -2.2, pos.z);
     vColor = mix(uWhite, uBlue, uFlood * (0.45 + 0.5 * aSeed));
@@ -506,6 +512,7 @@ export const SWARM_VERT = /* glsl */ `
 
   uniform float uPixelRatio;
   uniform float uPointSize;
+  uniform float uRefZ;
   uniform float uTime;
   uniform float uOpacity;
   uniform float uStillFactor;
@@ -559,7 +566,7 @@ export const SWARM_VERT = /* glsl */ `
     float speedClamped = clamp(aSpeed, 0.0, 1.4);
 
     float pSize = uPointSize * (0.78 + aSeed * 0.48 + speedClamped * 0.36 + rippleEnergy * 0.95 + scoutBoost + sparkBoost);
-    gl_PointSize = clamp(pSize * uPixelRatio * (11.2 / max(2.0, -mvPos.z)), 1.8, 12.5);
+    gl_PointSize = clamp(pSize * uPixelRatio * (uRefZ / max(2.0, -mvPos.z)), 1.8, max(12.5, 7.2 * uPixelRatio));
 
     // Electric blue outer / fast wake -> cold white #F5F7FF core / still orderly ring / ripple crest
     vBlueMix = clamp(
@@ -602,6 +609,7 @@ export const SWARM_TRAIL_VERT = /* glsl */ `
   attribute float aLife; // 0..1 fading history sample
   uniform float uPixelRatio;
   uniform float uPointSize;
+  uniform float uRefZ;
   uniform float uOpacity;
   varying float vLife;
 
@@ -609,7 +617,7 @@ export const SWARM_TRAIL_VERT = /* glsl */ `
     vLife = aLife * uOpacity;
     vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * mvPos;
-    gl_PointSize = clamp(uPointSize * mix(0.25, 0.82, aLife) * uPixelRatio * (11.2 / max(2.2, -mvPos.z)), 1.2, 8.5);
+    gl_PointSize = clamp(uPointSize * mix(0.25, 0.82, aLife) * uPixelRatio * (uRefZ / max(2.2, -mvPos.z)), 1.2, max(8.5, 5.2 * uPixelRatio));
   }
 `;
 

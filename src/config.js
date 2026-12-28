@@ -32,7 +32,7 @@ export const PROJECTS = [
     hosting: 'GitHub Pages',
     link: 'https://amirui123.github.io/jjli/',
     depth: { x: 3.3, y: 1.7, z: 0.9, bubbleSide: 'left' },
-    mobilePos: { x: 0, y: 0.21 },
+    mobilePos: { x: 0, y: 0.20 },
   },
   {
     id: 'dynamic-island',
@@ -42,7 +42,7 @@ export const PROJECTS = [
     description: 'نوار هوشمند بالای صفحه برای ویندوز: ساعت، موزیک، اعلان و اسکرین‌شات',
     status: 'در حال طراحی و توسعه',
     depth: { x: -3.5, y: 1.15, z: -0.6, bubbleSide: 'right' },
-    mobilePos: { x: 0, y: 0.34 },
+    mobilePos: { x: 0, y: 0.355 },
   },
   {
     id: 'personal-agent',
@@ -53,7 +53,7 @@ export const PROJECTS = [
     tools: 'Hermes Desktop، Groq، Gemini',
     status: 'در حال توسعه',
     depth: { x: 3.25, y: -1.55, z: 0.4, bubbleSide: 'left' },
-    mobilePos: { x: 0, y: 0.65 },
+    mobilePos: { x: 0, y: 0.51 },
   },
   {
     id: 'learning-ai',
@@ -63,7 +63,7 @@ export const PROJECTS = [
     description: 'یک هوش مصنوعی یادگیرنده با رابط کاربری خودش',
     status: 'در حال توسعه',
     depth: { x: -3.35, y: -1.9, z: -1.0, bubbleSide: 'right' },
-    mobilePos: { x: 0, y: 0.78 },
+    mobilePos: { x: 0, y: 0.665 },
   },
 ];
 
@@ -142,10 +142,10 @@ export function detectDeviceProfile() {
     isMobile,
     isLowPower,
     reducedMotion,
-    dprCap: isMobile ? 1.25 : 1.5,
-    wordParticles: isMobile ? 950 : isLowPower ? 1650 : 2200,
-    dustParticles: isMobile ? 72 : isLowPower ? 160 : 240,
-    sphereParticles: isMobile ? 64 : 112,
-    trailLength: isMobile ? 20 : 34,
+    dprCap: isMobile ? 2.0 : 1.5,
+    wordParticles: isMobile ? 1650 : isLowPower ? 1650 : 2200,
+    dustParticles: isMobile ? 160 : isLowPower ? 160 : 240,
+    sphereParticles: isMobile ? 96 : 112,
+    trailLength: isMobile ? 28 : 34,
   };
 }

@@ -51,10 +51,12 @@ export class IntelligentSwarm {
     this.profile = profile;
     this.pixelRatio = pixelRatio;
 
-    // Capped counts: rich & responsive on desktop, lighter on mobile
-    this.count = profile.isMobile ? 260 : profile.isLowPower ? 420 : 520;
-    this.trailEchoes = profile.isMobile ? 4 : 6;
-    this.trailStride = profile.isMobile ? 160 : 280; // Leading curious particles leave soft comet trails
+    // Full rich density by default on mobile AND desktop; particle count scales down
+    // via setActiveRatio() ONLY if sustained FPS drops below 45!
+    this.count = profile.isMobile ? 420 : profile.isLowPower ? 420 : 520;
+    this.trailEchoes = profile.isMobile ? 5 : 6;
+    this.trailStride = profile.isMobile ? 220 : 280; // Leading curious particles leave soft comet trails
+    this.activeRatio = 1.0;
 
     const s5c = getSceneCoords(profile.isMobile);
     this.cx = s5c.s5x;
@@ -98,6 +100,7 @@ export class IntelligentSwarm {
 
     // Pointer kinematics (smoothed velocity, acceleration, stillness, hesitation)
     this.pointerActive = false;
+    this.pointerLinger = 0;
     this.rawPtrX = this.cx;
     this.rawPtrY = this.cy;
     this.ptrX = this.cx;
@@ -181,12 +184,18 @@ export class IntelligentSwarm {
       const w = seeded(i, 43);
       this.seeds[i] = u;
 
-      // Ambient resting deep-space cloud (wide, serene distribution)
+      // Ambient resting deep-space cloud (wide on desktop, tall portrait constellation spread on mobile!)
       const ambAng = u * Math.PI * 2;
       const ambRad = 1.6 + Math.pow(v, 0.65) * 4.4;
-      this.ambientOffset[i * 3] = Math.cos(ambAng) * ambRad * 1.18;
-      this.ambientOffset[i * 3 + 1] = Math.sin(ambAng) * ambRad * 0.68;
-      this.ambientOffset[i * 3 + 2] = (w - 0.5) * 1.8;
+      if (this.profile.isMobile && window.innerHeight > window.innerWidth) {
+        this.ambientOffset[i * 3] = (u - 0.5) * 4.8;
+        this.ambientOffset[i * 3 + 1] = (v - 0.5) * 9.2;
+        this.ambientOffset[i * 3 + 2] = (w - 0.5) * 1.8;
+      } else {
+        this.ambientOffset[i * 3] = Math.cos(ambAng) * ambRad * 1.18;
+        this.ambientOffset[i * 3 + 1] = Math.sin(ambAng) * ambRad * 0.68;
+        this.ambientOffset[i * 3 + 2] = (w - 0.5) * 1.8;
+      }
 
       // Orderly concentric rings target (3 razor-crisp spaced rings when still for 1s!)
       const ringIdx = i % 3;
@@ -270,7 +279,8 @@ export class IntelligentSwarm {
     this.mat = new THREE.ShaderMaterial({
       uniforms: {
         uPixelRatio: { value: this.pixelRatio },
-        uPointSize: { value: this.profile.isMobile ? 5.6 : 6.2 },
+        uPointSize: { value: this.profile.isMobile ? (this.pixelRatio >= 1.5 ? 4.4 : 5.8) : 6.2 },
+        uRefZ: { value: this.profile.isMobile ? 14.2 : 11.2 },
         uTime: { value: 0 },
         uOpacity: { value: 0 },
         uStillFactor: { value: 0 },
@@ -305,7 +315,8 @@ export class IntelligentSwarm {
     this.trailMat = new THREE.ShaderMaterial({
       uniforms: {
         uPixelRatio: { value: this.pixelRatio },
-        uPointSize: { value: this.profile.isMobile ? 4.4 : 4.8 },
+        uPointSize: { value: this.profile.isMobile ? (this.pixelRatio >= 1.5 ? 3.4 : 4.4) : 4.8 },
+        uRefZ: { value: this.profile.isMobile ? 14.2 : 11.2 },
         uOpacity: { value: 0 },
         uWhite: { value: whiteVec },
         uBlue: { value: blueVec },
@@ -369,6 +380,25 @@ export class IntelligentSwarm {
     this.pixelRatio = dpr;
     this.mat.uniforms.uPixelRatio.value = dpr;
     this.trailMat.uniforms.uPixelRatio.value = dpr;
+    if (this.profile.isMobile) {
+      this.mat.uniforms.uPointSize.value = dpr >= 1.5 ? 4.4 : 5.8;
+      this.trailMat.uniforms.uPointSize.value = dpr >= 1.5 ? 3.4 : 4.4;
+    } else {
+      this.mat.uniforms.uPointSize.value = 6.2;
+      this.trailMat.uniforms.uPointSize.value = 4.8;
+    }
+  }
+
+  setRefZ(z) {
+    if (this.mat.uniforms.uRefZ) this.mat.uniforms.uRefZ.value = z;
+    if (this.trailMat.uniforms.uRefZ) this.trailMat.uniforms.uRefZ.value = z;
+  }
+
+  setActiveRatio(ratio) {
+    const r = clamp01(ratio);
+    this.activeRatio = r;
+    this.geo.setDrawRange(0, Math.max(40, Math.floor(this.count * r)));
+    this.trailGeo.setDrawRange(0, Math.max(40, Math.floor(this.trailTotal * r)));
   }
 
   /**
@@ -380,7 +410,7 @@ export class IntelligentSwarm {
       this.talabDotNorm.x = dotNormalized.x;
       this.talabDotNorm.y = dotNormalized.y;
     }
-    this.talabScale = this.profile.isMobile ? 3.6 : 5.0;
+    this.talabScale = this.talabScale || (this.profile.isMobile ? 4.4 : 5.0);
     for (let i = 0; i < this.count; i++) {
       const si = Math.floor((i / this.count) * srcCount) * 3;
       this.talabTarget[i * 3] = positions[si];
@@ -441,6 +471,7 @@ export class IntelligentSwarm {
     this.stillTime = 0;
     this.stillFactor = 0;
     this.pointerActive = false;
+    this.pointerLinger = 0;
     this.smoothVx = 0;
     this.smoothVy = 0;
     this.smoothAx = 0;
@@ -494,10 +525,16 @@ export class IntelligentSwarm {
     this.rawPtrX = x;
     this.rawPtrY = y;
     this.pointerActive = true;
+    this.pointerLinger = 0;
+  }
+
+  lingerPointer(seconds = 1.8) {
+    if (this.pointerActive) this.pointerLinger = seconds;
   }
 
   clearPointer() {
     this.pointerActive = false;
+    this.pointerLinger = 0;
   }
 
   setProjectContext({ hoveredId, activeId, farbooAnchor, agentAnchor, constellationMode }) {
@@ -627,6 +664,11 @@ export class IntelligentSwarm {
     this.predictedX += (predClampX - this.predictedX) * (1 - Math.exp(-clampedDt * 12));
     this.predictedY += (predClampY - this.predictedY) * (1 - Math.exp(-clampedDt * 12));
     this.predictLead = Math.hypot(this.predictedX - this.ptrX, this.predictedY - this.ptrY);
+
+    if (this.pointerActive && this.pointerLinger > 0) {
+      this.pointerLinger -= clampedDt;
+      if (this.pointerLinger <= 0) this.pointerActive = false;
+    }
 
     // Update GPU ripple wave timers
     for (let r = 0; r < 2; r++) {
@@ -920,6 +962,8 @@ export class IntelligentSwarm {
   getDiagnostics() {
     return {
       count: this.count,
+      activeRatio: this.activeRatio,
+      activeCount: Math.floor(this.count * this.activeRatio),
       pointerSpeed: +this.pointerSpeed.toFixed(2),
       slowFactor: +this.slowFactor.toFixed(3),
       fastFactor: +this.fastFactor.toFixed(3),

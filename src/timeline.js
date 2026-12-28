@@ -112,6 +112,7 @@ export class TitleExperience {
       sceneStartPerf: 0,
       timestamps: {},
       freezeDurationMs: 0,
+      hapticFired: false,
       dropTrigger: null,
       springBacks: 0,
       ghostHintsShown: 0,
@@ -164,10 +165,12 @@ export class TitleExperience {
     svg.appendChild(this.s5PanelBridge);
 
     for (const proj of this.projects) {
-      const line = document.createElementNS(svgNS, 'line');
+      const line = document.createElementNS(svgNS, 'path');
+      line.setAttribute('fill', 'none');
       line.setAttribute('stroke', '#3D5AFE');
       line.setAttribute('stroke-width', '1.6');
       line.setAttribute('stroke-linecap', 'round');
+      line.setAttribute('stroke-linejoin', 'round');
       line.setAttribute('opacity', '0');
       line.dataset.projectId = proj.id;
       svg.appendChild(line);
@@ -286,7 +289,22 @@ export class TitleExperience {
     }
 
     // Tap directly on target ring places the dot in Scene 2 so nobody gets stuck on mobile
+    // Listen to BOTH pointerup (real finger / touch emulation) AND click (keyboard / mouse)!
     if (this.dom.dotSlotRing) {
+      let ringDown = null;
+      this.dom.dotSlotRing.addEventListener('pointerdown', (e) => {
+        if (!this.interactiveReady || this.dropped) return;
+        ringDown = { x: e.clientX, y: e.clientY };
+      }, { passive: true });
+      this.dom.dotSlotRing.addEventListener('pointerup', (e) => {
+        if (!this.interactiveReady || this.dropped || !ringDown) return;
+        const dist = Math.hypot(e.clientX - ringDown.x, e.clientY - ringDown.y);
+        ringDown = null;
+        if (dist <= 18) {
+          e.stopPropagation();
+          this._executeDrop('tap_target');
+        }
+      });
       this.dom.dotSlotRing.addEventListener('click', (e) => {
         if (!this.interactiveReady || this.dropped) return;
         e.stopPropagation();
@@ -300,6 +318,38 @@ export class TitleExperience {
         e.stopPropagation();
         if (!this.s5State.inScene || this.s5State.activePanelId || this.s5State.finalePhase !== 'idle') return;
         this.playFinale(true);
+      });
+    }
+
+    // Interactive mobile Bottom Sheet expand/collapse handle (tap or vertical drag!)
+    if (this.dom.panelExpand) {
+      let sheetStartY = null;
+      let sheetDragged = false;
+      const setExpanded = (expanded) => {
+        this.dom.projectPanel.classList.toggle('is-expanded', expanded);
+        this.dom.panelExpand.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+      };
+      this.dom.panelExpand.addEventListener('pointerdown', (e) => {
+        sheetStartY = e.clientY;
+        sheetDragged = false;
+        try { this.dom.panelExpand.setPointerCapture(e.pointerId); } catch {}
+      });
+      this.dom.panelExpand.addEventListener('pointerup', (e) => {
+        if (sheetStartY === null) return;
+        const dy = e.clientY - sheetStartY;
+        sheetStartY = null;
+        try { if (this.dom.panelExpand.hasPointerCapture(e.pointerId)) this.dom.panelExpand.releasePointerCapture(e.pointerId); } catch {}
+        if (Math.abs(dy) > 28) {
+          sheetDragged = true;
+          if (dy < -28) setExpanded(true);
+          else if (this.dom.projectPanel.classList.contains('is-expanded')) setExpanded(false);
+          else if (dy > 76) this.closeProjectPanel();
+        }
+      });
+      this.dom.panelExpand.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (sheetDragged) { sheetDragged = false; return; }
+        setExpanded(!this.dom.projectPanel.classList.contains('is-expanded'));
       });
     }
 
@@ -372,10 +422,19 @@ export class TitleExperience {
     return this.profile.isMobile || (window.innerWidth <= 960 && window.innerHeight <= 490);
   }
 
+  _isPortraitMobile() {
+    return this.profile.isMobile && !(window.innerWidth > window.innerHeight && window.innerHeight <= 490);
+  }
+
   _getS5RestPos(out) {
     const c = getSceneCoords(this.profile.isMobile);
     if ((this.s5State.finalePhase === 'connect' || this.s5State.finalePhase === 'form' || this.s5State.finalePhase === 'hold') && !this.s5State.activePanelId) {
       return this.stage.getS5ConstellationDotPos(out);
+    }
+    if (this._isPortraitMobile() && this.dom.s5SpineBg && this._spineLen) {
+      const s5ScrollT = Math.max(0, Math.min(1, (this.stage.state.scrollDrift - 0.63) / 0.20));
+      const pt = this.dom.s5SpineBg.getPointAtLength(s5ScrollT * this._spineLen);
+      return this.stage.screenToWorld(pt.x, pt.y, 0.25, out);
     }
     out.x = c.s5x;
     out.y = c.s5y;
@@ -441,6 +500,9 @@ export class TitleExperience {
 
   _syncS5DiscoveryUI() {
     const opened = this.s5State.openedIds;
+    const fp = this.s5State.finalePhase;
+    const isFinaleSpread = fp === 'connect' || fp === 'form' || fp === 'hold';
+    this.dom.s5Layer.classList.toggle('is-finale-mode', isFinaleSpread);
     for (const item of this.questionButtons) {
       const isOpened = opened.has(item.project.id);
       const isMe = item.project.id === this.s5State.activePanelId;
@@ -449,7 +511,7 @@ export class TitleExperience {
       item.el.classList.toggle('is-unopened', !isOpened);
       item.el.classList.toggle('is-active-q', isMe);
       item.el.classList.toggle('is-receded', Boolean(this.s5State.activePanelId) && !isMe);
-      item.el.classList.toggle('is-constellation-mode', this.s5State.finalePhase === 'connect' || this.s5State.finalePhase === 'form' || this.s5State.finalePhase === 'hold');
+      item.el.classList.toggle('is-constellation-mode', isFinaleSpread);
       item.el.classList.remove('is-drop-target');
     }
     this._updateS5ProgressPips();
@@ -486,11 +548,17 @@ export class TitleExperience {
     this.stage.state.s5Constellation = 0;
 
     // Reset panel inline GSAP props cleanly
-    this.dom.s5Layer.classList.remove('has-panel-open');
-    this.dom.projectPanel.classList.remove('is-open', 'is-side-left', 'is-side-right');
+    this.dom.s5Layer.classList.remove('has-panel-open', 'is-finale-mode');
+    document.body.classList.remove('has-sheet-open');
+    this.dom.projectPanel.classList.remove('is-open', 'is-expanded', 'is-side-left', 'is-side-right');
+    if (this.dom.panelExpand) this.dom.panelExpand.setAttribute('aria-expanded', 'false');
     this.dom.projectPanel.setAttribute('aria-hidden', 'true');
     this.gsap.set(this.dom.projectPanel, { clearProps: 'transform,borderRadius,opacity,visibility' });
     if (this.dom.s5Constellation) this.dom.s5Constellation.classList.remove('is-revealed');
+
+    // Reset stale intro/S2 touch pointer so Scene 5 swarm starts serene & centered until touched inside S5!
+    this.s5PtrScreen.active = false;
+    this.s5SwarmHoverId = null;
 
     // Resume Scene 5 swarm & deterministically rebuild from canonical s5State!
     this.stage.setScene5Paused(false);
@@ -612,6 +680,9 @@ export class TitleExperience {
       }
       this._syncS5DiscoveryUI();
       this.sound.playDropImpact();
+    if (this.profile.isMobile && typeof navigator.vibrate === 'function') {
+      try { navigator.vibrate(20); this.metrics.hapticFired = true; } catch {}
+    }
     }, [], (reduced ? 0.65 : 1.35) + 1.50);
 
     // 5. SETTLE smoothly back into the four projects + dot returns home!
@@ -712,7 +783,7 @@ export class TitleExperience {
       });
     }
 
-    // Camera leans smoothly into the active question
+    // Camera leans smoothly into the active question (gentle vertical lean on mobile portrait)
     if (this.s5CamTween) this.s5CamTween.kill();
     if (!this.profile.reducedMotion && !this.profile.isMobile) {
       this.s5CamTween = this.gsap.to(this.s5CamLean, {
@@ -720,6 +791,15 @@ export class TitleExperience {
         y: targetCamY,
         z: -1.8,
         duration: 0.62,
+        ease: 'power3.out',
+        onUpdate: () => this._applyS5CameraLean(),
+      });
+    } else if (!this.profile.reducedMotion && this.profile.isMobile) {
+      this.s5CamTween = this.gsap.to(this.s5CamLean, {
+        x: 0,
+        y: 0.45,
+        z: -0.9,
+        duration: 0.52,
         ease: 'power3.out',
         onUpdate: () => this._applyS5CameraLean(),
       });
@@ -732,8 +812,11 @@ export class TitleExperience {
     const isRightBubble = !useSheet && proj.depth.bubbleSide === 'right';
     panel.classList.toggle('is-side-left', isLeftBubble);
     panel.classList.toggle('is-side-right', isRightBubble);
+    panel.classList.remove('is-expanded');
+    if (this.dom.panelExpand) this.dom.panelExpand.setAttribute('aria-expanded', 'false');
     panel.classList.add('is-open');
     panel.setAttribute('aria-hidden', 'false');
+    if (useSheet) document.body.classList.add('has-sheet-open');
 
     if (this.panelTween) this.panelTween.kill();
     if (useSheet) {
@@ -785,6 +868,9 @@ export class TitleExperience {
     const endXPercent = isRightBubble ? 50 : -50;
 
     this.dom.s5Layer.classList.remove('has-panel-open');
+    document.body.classList.remove('has-sheet-open');
+    panel.classList.remove('is-expanded');
+    if (this.dom.panelExpand) this.dom.panelExpand.setAttribute('aria-expanded', 'false');
     this._syncS5DiscoveryUI();
 
     if (this.panelTween) { this.panelTween.kill(); this.panelTween = null; }
@@ -928,11 +1014,19 @@ export class TitleExperience {
     tl.set(d.blueSlice, { opacity: 1 }, 0.28);
     tl.to(d.blueSlice, { scaleX: 1, duration: 0.36, ease: 'power4.out' }, 0.28);
 
+    const vHalfW = Math.tan((44 * Math.PI) / 360) * 6.4 * (window.innerWidth / window.innerHeight);
+    const isMobIntro = this.profile.isMobile;
+
     // Slices black curtains apart vertically revealing a bright slit for Shot 2
     tl.to(d.sliceTop, { yPercent: -102, duration: 0.38, ease: 'power3.inOut' }, 0.56);
     tl.to(d.sliceBottom, { yPercent: 102, duration: 0.38, ease: 'power3.inOut' }, 0.56);
     tl.to(d.blueSlice, { opacity: 0, scaleY: 3.5, duration: 0.26, ease: 'power2.out' }, 0.72);
-    tl.to(this.stage.pointWorld, { x: 1.6, y: -0.78, duration: 0.42, ease: this.easeArc }, 0.56);
+    tl.to(this.stage.pointWorld, {
+      x: isMobIntro ? Math.min(0.62, vHalfW * 0.55) : 1.6,
+      y: isMobIntro ? -0.56 : -0.78,
+      duration: 0.42,
+      ease: this.easeArc,
+    }, 0.56);
 
     // ------------------------------------------------------------------
     // SHOT 2 (0.85–2.55s): «سلام» slams right -> «چطوری؟» drops, bounces & knocks «سلام» -> whip left!
@@ -945,12 +1039,17 @@ export class TitleExperience {
 
     // «سلام» slams huge from the right
     tl.to(d.wordSalam, { x: 0, skewX: 0, duration: 0.34, ease: this.easeSlam }, 0.85);
-    tl.to(this.stage.pointWorld, { x: -1.35, y: -0.78, duration: 0.48, ease: this.easeArc }, 0.85);
+    tl.to(this.stage.pointWorld, {
+      x: isMobIntro ? 0 : -1.35,
+      y: isMobIntro ? -0.82 : -0.78,
+      duration: 0.48,
+      ease: this.easeArc,
+    }, 0.85);
 
     // «چطوری؟» drops steeply from above with elastic bounce
     tl.to(d.wordChetori, { y: 0, duration: 0.46, ease: 'bounce.out' }, 1.20);
     // Physical knock on «سلام» right as «چطوری؟» hits baseline (~1.37s!)
-    tl.to(d.wordSalam, { x: 30, rotate: -3.2, duration: 0.08, ease: 'power2.out' }, 1.36);
+    tl.to(d.wordSalam, { x: isMobIntro ? 16 : 30, rotate: -3.2, duration: 0.08, ease: 'power2.out' }, 1.36);
     tl.to(d.wordSalam, { x: 0, rotate: 0, duration: 0.42, ease: 'elastic.out(1, 0.48)' }, 1.44);
     tl.call(() => this.sound.playGridSnap(), [], 1.36);
 
@@ -971,7 +1070,12 @@ export class TitleExperience {
         d.shot2Stage.style.visibility = 'hidden';
       },
     }, 2.22);
-    tl.to(this.stage.pointWorld, { x: 1.55, y: 0.15, duration: 0.34, ease: this.easeWhipOut }, 2.22);
+    tl.to(this.stage.pointWorld, {
+      x: isMobIntro ? -Math.min(0.54, vHalfW * 0.45) : 1.55,
+      y: isMobIntro ? -0.35 : 0.15,
+      duration: 0.34,
+      ease: this.easeWhipOut,
+    }, 2.22);
 
     // ------------------------------------------------------------------
     // SHOT 3 (2.52–4.28s): «من» rises from floor mask -> «امیرعلی‌ام» depth rush w/ 3 outline trails!
@@ -996,12 +1100,18 @@ export class TitleExperience {
     // 3 staggered hollow outline copies trail dramatically behind, then collapse into solid word!
     d.outlines.forEach((el, idx) => {
       const lag = 0.045 * (idx + 1);
+      const outStep = isMobIntro ? 0.10 : 0.22;
       tl.set(el, { opacity: 0.88 - idx * 0.18 }, 2.74 + lag);
-      tl.to(el, { scale: 1.0 + (idx + 1) * 0.22, duration: 0.32, ease: 'power3.out' }, 2.74 + lag);
+      tl.to(el, { scale: 1.0 + (idx + 1) * outStep, duration: 0.32, ease: 'power3.out' }, 2.74 + lag);
       tl.to(el, { scale: 1.0, opacity: 0, duration: 0.22, ease: 'power3.in' }, 3.16 + idx * 0.02);
     });
 
-    tl.to(this.stage.pointWorld, { x: -0.95, y: -0.82, duration: 0.56, ease: this.easeArc }, 2.74);
+    tl.to(this.stage.pointWorld, {
+      x: isMobIntro ? 0 : -0.95,
+      y: isMobIntro ? -0.86 : -0.82,
+      duration: 0.56,
+      ease: this.easeArc,
+    }, 2.74);
 
     // Clean full-word vertical split (zero mask sliver!)
     tl.set(d.blueSlice, { opacity: 0, scaleX: 0, scaleY: 1 }, 3.98);
@@ -1239,6 +1349,9 @@ export class TitleExperience {
     });
 
     this.sound.playDropImpact();
+    if (this.profile.isMobile && typeof navigator.vibrate === 'function') {
+      try { navigator.vibrate(20); this.metrics.hapticFired = true; } catch {}
+    }
 
     if (this.profile.reducedMotion) {
       this.stage.state.flood = 1.0;
@@ -1482,7 +1595,7 @@ export class TitleExperience {
       const diveT = smooth01(p / 0.095);
       const toS3T = smooth01((p - 0.07) / 0.10);
       const fallT = easeOutQuint((p - 0.39) / 0.12);
-      const toS5T = smooth01((p - 0.56) / 0.12);
+      const toS5T = smooth01((p - 0.56) / 0.08);
       const collapseCamT = smooth01((p - 0.85) / 0.12);
       const pullOutZ = 14.2;
 
@@ -1611,7 +1724,7 @@ export class TitleExperience {
       s.pointStreak = 0.16 + Math.sin(snapSweepT * Math.PI) * 0.72;
       s.sunBoost = 0;
     } else if (p <= 0.85) {
-      const toS5T = smooth01((p - 0.56) / 0.12);
+      const toS5T = smooth01((p - 0.56) / 0.08);
       const restGridX = this.profile.isMobile ? s4x : s4x - this._getGridWidthWorld() * 0.40;
       const restGridY = this.profile.isMobile ? s4y - this._getGridHeightWorld() * 0.62 : s4y - this._getGridHeightWorld() * 0.25;
       if (this.s5DotOverride.active && p > 0.62) {
@@ -1690,8 +1803,12 @@ export class TitleExperience {
         ? smooth01(rawSnap)
         : easeOutQuint(Math.max(0, Math.min(1, (rawSnap - stagger) / (1 - stagger * 0.5))));
       const loose = LOOSE_OFFSETS[i];
-      const x = lerp(loose.x * (isMob ? 0.52 : 1.0), cellX, wSnap);
-      const y = lerp(loose.y * (isMob ? 0.65 : 1.0), cellY, wSnap);
+      const maxLooseX = Math.max(40, window.innerWidth * 0.5 - 56);
+      const rawLooseX = isMob
+        ? Math.max(-maxLooseX, Math.min(maxLooseX, loose.x * 0.46))
+        : loose.x;
+      const x = lerp(rawLooseX, cellX, wSnap);
+      const y = lerp(loose.y * (isMob ? 0.56 : 1.0), cellY, wSnap);
       const rot = this.profile.reducedMotion ? 0 : lerp(loose.rot, 0, wSnap);
       const scale = this.profile.reducedMotion ? 1 : lerp(loose.s, 1.0, wSnap);
       this.dom.s4Words[i].style.opacity = Math.min(1, gridStageVis * (0.62 + 0.38 * wSnap)).toFixed(3);
@@ -1780,23 +1897,23 @@ export class TitleExperience {
       const fQ = this.questionButtons.find((item) => item.project.id === 'farboo');
       const aQ = this.questionButtons.find((item) => item.project.id === 'personal-agent');
       if (fQ) {
-        if (activeId === 'farboo') {
-          this.stage.screenToWorld(fQ.screenX, fQ.screenY, 0.2, this._s5SwarmWorld);
+        if (activeId === 'farboo' || isMob) {
+          this.stage.screenToWorld(fQ.screenX || window.innerWidth * 0.5, fQ.screenY || window.innerHeight * 0.25, 0.2, this._s5SwarmWorld);
           this._s5FarbooAnchor.x = this._s5SwarmWorld.x;
           this._s5FarbooAnchor.y = this._s5SwarmWorld.y;
         } else {
           this._s5FarbooAnchor.x = fQ.worldPos.x;
-          this._s5FarbooAnchor.y = fQ.worldPos.y - (isMob ? 0.9 : 1.18);
+          this._s5FarbooAnchor.y = fQ.worldPos.y - 1.18;
         }
       }
       if (aQ) {
-        if (activeId === 'personal-agent') {
-          this.stage.screenToWorld(aQ.screenX, aQ.screenY, 0.2, this._s5SwarmWorld);
+        if (activeId === 'personal-agent' || isMob) {
+          this.stage.screenToWorld(aQ.screenX || window.innerWidth * 0.5, aQ.screenY || window.innerHeight * 0.5, 0.2, this._s5SwarmWorld);
           this._s5AgentAnchor.x = this._s5SwarmWorld.x;
           this._s5AgentAnchor.y = this._s5SwarmWorld.y;
         } else {
           this._s5AgentAnchor.x = aQ.worldPos.x;
-          this._s5AgentAnchor.y = aQ.worldPos.y + (isMob ? 0.9 : 1.25);
+          this._s5AgentAnchor.y = aQ.worldPos.y + 1.25;
         }
       }
       this.stage.swarm.setProjectContext({
@@ -1809,32 +1926,86 @@ export class TitleExperience {
     }
 
     const dotPx = this.stage.worldToScreen(this.stage.pointWorld, this._s5DotPx);
+    const isPortMob = this._isPortraitMobile();
+    const isMobLand = window.innerWidth > window.innerHeight && window.innerHeight <= 490;
+    const s5ScrollT = Math.max(0, Math.min(1, (s.scrollDrift - 0.63) / 0.20));
+    const focusNodeIdx = Math.min(3, Math.round(s5ScrollT * 3));
+
+    // Mobile portrait compact vertical constellation: ONE continuous luminous light path
+    // down the RTL right edge (20px safe margin). Gold dot glides node-to-node on scroll!
+    if (isPortMob && !activeId && !inConstellationSpread && this.dom.s5SpineBg && this.dom.s5SpineProgress) {
+      const spineX = window.innerWidth - 34;
+      const ys = this.projects.map((pr) => window.innerHeight * pr.mobilePos.y);
+      const cacheKey = `${window.innerWidth}x${window.innerHeight}`;
+      if (this._spineCacheKey !== cacheKey) {
+        this._spineCacheKey = cacheKey;
+        const p0x = spineX - 3, p1x = spineX + 3, p2x = spineX - 3, p3x = spineX + 3;
+        const dPath = [
+          `M ${p0x} ${ys[0].toFixed(1)}`,
+          `C ${p0x} ${((ys[0] + ys[1]) * 0.5).toFixed(1)} ${p1x} ${((ys[0] + ys[1]) * 0.5).toFixed(1)} ${p1x} ${ys[1].toFixed(1)}`,
+          `C ${p1x} ${((ys[1] + ys[2]) * 0.5).toFixed(1)} ${p2x} ${((ys[1] + ys[2]) * 0.5).toFixed(1)} ${p2x} ${ys[2].toFixed(1)}`,
+          `C ${p2x} ${((ys[2] + ys[3]) * 0.5).toFixed(1)} ${p3x} ${((ys[2] + ys[3]) * 0.5).toFixed(1)} ${p3x} ${ys[3].toFixed(1)}`,
+        ].join(' ');
+        this.dom.s5SpineBg.setAttribute('d', dPath);
+        this.dom.s5SpineProgress.setAttribute('d', dPath);
+        this._spineLen = Math.max(10, this.dom.s5SpineBg.getTotalLength());
+        this.dom.s5SpineProgress.setAttribute('stroke-dasharray', `${this._spineLen.toFixed(1)} ${this._spineLen.toFixed(1)}`);
+      }
+      const len = this._spineLen || 300;
+      this.dom.s5SpineProgress.setAttribute('stroke-dashoffset', `${((1 - s5ScrollT) * len).toFixed(1)}`);
+
+      const nodeXs = [spineX - 3, spineX + 3, spineX - 3, spineX + 3];
+      for (let n = 0; n < (this.dom.s5SpineNodes || []).length; n++) {
+        const cEl = this.dom.s5SpineNodes[n];
+        const proj = this.projects[n];
+        cEl.setAttribute('cx', nodeXs[n].toFixed(1));
+        cEl.setAttribute('cy', ys[n].toFixed(1));
+        cEl.setAttribute('r', n === focusNodeIdx ? '6.5' : '4.8');
+        cEl.classList.toggle('is-explored', Boolean(proj && this.s5State.openedIds.has(proj.id)));
+        cEl.classList.toggle('is-scroll-focus', n === focusNodeIdx);
+      }
+
+      if (!this.s5Dragging && !this.s5DotOverride.active && collapse < 0.05) {
+        const pt = this.dom.s5SpineBg.getPointAtLength(s5ScrollT * len);
+        this.stage.screenToWorld(pt.x, pt.y, 0.25, this._s5WorldTmp);
+        this.stage.pointWorld.copy(this._s5WorldTmp);
+        this.stage.worldToScreen(this.stage.pointWorld, this._s5DotPx);
+      }
+    }
+
     if (this.dom.s5DotHandle) {
       this.dom.s5DotHandle.style.transform = `translate3d(${dotPx.x.toFixed(1)}px, ${dotPx.y.toFixed(1)}px, 0)`;
     }
 
-    // Position the 4 floating questions in 3D depth (desktop) or clean non-overlapping stack (mobile)
+    // Position the 4 floating questions in 3D depth (desktop) or vertical constellation (mobile)
     for (let i = 0; i < this.questionButtons.length; i++) {
       const q = this.questionButtons[i];
       const proj = q.project;
       const isMe = proj.id === activeId;
       let sx = 0, sy = 0, depthScale = 1.0;
 
-      const isMobLand = window.innerWidth > window.innerHeight && window.innerHeight <= 490;
       const c5 = getSceneCoords(isMob);
       if (isMe) {
         sx = isMob || isMobLand ? window.innerWidth * 0.5 : (proj.depth.bubbleSide === 'left' ? window.innerWidth * 0.68 : window.innerWidth * 0.32);
-        sy = isMob || isMobLand ? window.innerHeight * 0.24 : window.innerHeight * 0.50;
+        sy = isMob || isMobLand ? window.innerHeight * 0.255 : window.innerHeight * 0.50;
         depthScale = 1.04;
       } else if (isMobLand) {
         sx = window.innerWidth * (i % 2 === 0 ? 0.72 : 0.28);
         sy = window.innerHeight * (i < 2 ? 0.28 : 0.68);
         depthScale = 1.0;
+      } else if (isPortMob && inConstellationSpread) {
+        // Place 2 nodes cleanly above and 2 nodes cleanly below the ~84% width «طالٮ» finale
+        const finaleYs = [0.135, 0.24, 0.70, 0.785];
+        sx = window.innerWidth * 0.5;
+        sy = window.innerHeight * finaleYs[i];
+        depthScale = 0.94;
       } else if (isMob) {
-        const floatY = this.profile.reducedMotion ? 0 : Math.sin(s.time * 0.9 + i * 1.45) * 4;
-        sx = window.innerWidth * (0.5 + proj.mobilePos.x);
+        const floatY = this.profile.reducedMotion ? 0 : Math.sin(s.time * 0.9 + i * 1.45) * 3;
+        const spineX = window.innerWidth - 34;
+        const qw = q.el.offsetWidth || (window.innerWidth - 88);
+        sx = (spineX - 18) - qw * 0.5;
         sy = window.innerHeight * proj.mobilePos.y + floatY;
-        depthScale = 1.0;
+        depthScale = i === focusNodeIdx ? 1.03 : 0.98;
       } else {
         const floatY = this.profile.reducedMotion ? 0 : Math.sin(s.time * 0.85 + i * 1.6) * 0.14;
         const spreadX = inConstellationSpread ? (proj.depth.x >= 0 ? 1.05 : -1.05) : 0;
@@ -1850,6 +2021,8 @@ export class TitleExperience {
         depthScale = (1.0 + proj.depth.z * 0.085) * (inConstellationSpread ? 0.88 : 1.0);
       }
 
+      q.el.classList.toggle('is-scroll-focus', isPortMob && !activeId && !inConstellationSpread && i === focusNodeIdx);
+
       if (collapse > 0.01) {
         sx = lerp(sx, dotPx.x, collapse * 0.85);
         sy = lerp(sy, dotPx.y, collapse * 0.85);
@@ -1861,7 +2034,7 @@ export class TitleExperience {
       q.screenY = sy;
       q.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%) scale(${(depthScale * recededScale).toFixed(3)})`;
 
-      // Update live SVG line — stops cleanly at rim of dot & near edge of text/mechanism!
+      // Update live SVG path — straight lines on desktop; outer-corridor L-routes on mobile finale (ZERO text crossing!)
       const lineObj = this.s5LinesEl[i];
       if (lineObj) {
         const isExplored = this.s5State.openedIds.has(proj.id);
@@ -1876,15 +2049,25 @@ export class TitleExperience {
             x1 = dotPx.x - sideDir * 28;
             x2 = sx + sideDir * 134;
           }
-          lineObj.el.setAttribute('x1', x1.toFixed(1));
-          lineObj.el.setAttribute('y1', y1.toFixed(1));
-          lineObj.el.setAttribute('x2', x2.toFixed(1));
-          lineObj.el.setAttribute('y2', y2.toFixed(1));
+          lineObj.el.setAttribute('d', `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`);
           lineObj.el.setAttribute('stroke', '#F5F7FF');
           lineObj.el.setAttribute('stroke-width', '1.8');
           lineObj.el.setAttribute('opacity', '0.84');
         } else if ((inConstellationSpread || isExplored) && !activeId) {
-          if (inConstellationSpread) {
+          if (inConstellationSpread && isPortMob) {
+            const isRightCorridor = i % 2 === 0;
+            const corridorX = isRightCorridor ? window.innerWidth - 16 : 16;
+            const qEdgeX = sx + (isRightCorridor ? Math.min(window.innerWidth * 0.40, 154) : -Math.min(window.innerWidth * 0.40, 154));
+            const targetY = i < 2 ? window.innerHeight * 0.365 : window.innerHeight * 0.615;
+            const targetX = isRightCorridor ? window.innerWidth - 34 : 34;
+            lineObj.el.setAttribute(
+              'd',
+              `M ${qEdgeX.toFixed(1)} ${sy.toFixed(1)} L ${corridorX.toFixed(1)} ${sy.toFixed(1)} L ${corridorX.toFixed(1)} ${targetY.toFixed(1)} L ${targetX.toFixed(1)} ${targetY.toFixed(1)}`
+            );
+            lineObj.el.setAttribute('stroke', isRightCorridor ? '#3D5AFE' : 'rgba(245, 247, 255, 0.82)');
+            lineObj.el.setAttribute('stroke-width', '1.6');
+            lineObj.el.setAttribute('opacity', (0.86 * (1 - collapse)).toFixed(2));
+          } else if (inConstellationSpread) {
             const cx = window.innerWidth * 0.5;
             const cy = window.innerHeight * 0.51;
             const hw = isMob ? Math.min(window.innerWidth * 0.36, 150) : Math.min(window.innerWidth * 0.19, 275);
@@ -1897,16 +2080,12 @@ export class TitleExperience {
             const trimEnd = Math.min(distL * 0.34, isMob ? 36 : 56);
             x2 = x2 - (dxL / distL) * trimEnd;
             y2 = y2 - (dyL / distL) * trimEnd;
-            lineObj.el.setAttribute('x1', x1.toFixed(1));
-            lineObj.el.setAttribute('y1', y1.toFixed(1));
-            lineObj.el.setAttribute('x2', x2.toFixed(1));
-            lineObj.el.setAttribute('y2', y2.toFixed(1));
+            lineObj.el.setAttribute('d', `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`);
             lineObj.el.setAttribute('stroke', i % 2 === 0 ? '#3D5AFE' : 'rgba(245, 247, 255, 0.82)');
             lineObj.el.setAttribute('stroke-width', '1.7');
             lineObj.el.setAttribute('opacity', (0.86 * (1 - collapse)).toFixed(2));
           } else if (isMob) {
-            // Avoid slicing straight through middle stacked questions on narrow portrait screens;
-            // explored questions keep their glowing underline & centered star-pip instead.
+            // Explored state on portrait mobile is displayed cleanly on the unified RTL spine nodes
             lineObj.el.setAttribute('opacity', '0');
           } else {
             x1 = window.innerWidth * 0.5;
@@ -1914,15 +2093,12 @@ export class TitleExperience {
             const dxL = x2 - x1;
             const dyL = y2 - y1;
             const distL = Math.hypot(dxL, dyL) || 1;
-            const trimEnd = Math.min(distL * 0.35, isMob ? 34 : 52);
+            const trimEnd = Math.min(distL * 0.35, 52);
             x2 = x2 - (dxL / distL) * trimEnd;
             y2 = y2 - (dyL / distL) * trimEnd;
             x1 = x1 + (dxL / distL) * 26;
             y1 = y1 + (dyL / distL) * 26;
-            lineObj.el.setAttribute('x1', x1.toFixed(1));
-            lineObj.el.setAttribute('y1', y1.toFixed(1));
-            lineObj.el.setAttribute('x2', x2.toFixed(1));
-            lineObj.el.setAttribute('y2', y2.toFixed(1));
+            lineObj.el.setAttribute('d', `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`);
             lineObj.el.setAttribute('stroke', '#3D5AFE');
             lineObj.el.setAttribute('stroke-width', '1.2');
             lineObj.el.setAttribute('opacity', (0.36 * (1 - collapse)).toFixed(2));
@@ -2028,6 +2204,26 @@ export class TitleExperience {
         this.stage.swarm.triggerRipple(this._s5SwarmWorld.x, this._s5SwarmWorld.y);
       }
     }, { passive: true, capture: true });
+
+    // Passive touchmove feeds fast finger swipes into swarm burst while native vertical scroll ALWAYS wins!
+    window.addEventListener('touchmove', (e) => {
+      const t = e.touches && e.touches[0];
+      if (!t || !this.stage.swarm) return;
+      this.s5PtrScreen.x = t.clientX;
+      this.s5PtrScreen.y = t.clientY;
+      this.s5PtrScreen.active = true;
+      if (this.stage.state.s5Opacity > 0.2 && this.stage.state.s5Collapse < 0.72) {
+        this.stage.screenToWorld(t.clientX, t.clientY, 0.25, this._s5SwarmWorld);
+        this.stage.swarm.setPointerWorld(this._s5SwarmWorld.x, this._s5SwarmWorld.y);
+      }
+    }, { passive: true });
+
+    // Linger touch point ~1.8s after finger lifts so particles calmly orbit/settle around the touched spot
+    const onTouchRelease = () => {
+      if (this.stage.swarm) this.stage.swarm.lingerPointer(1.8);
+    };
+    window.addEventListener('touchend', onTouchRelease, { passive: true });
+    window.addEventListener('touchcancel', onTouchRelease, { passive: true });
 
     const h = this.dom.pointHandle;
     h.addEventListener('pointerdown', (e) => {

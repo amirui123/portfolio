@@ -38,7 +38,7 @@ export class PortfolioStage {
     this.height = window.innerHeight;
     this.pixelRatio = Math.min(window.devicePixelRatio || 1, profile.dprCap);
 
-    this.qualityTier = profile.isMobile ? 1 : 0;
+    this.qualityTier = 0; // Full sharpness & full density by default on mobile AND desktop!
     this._warmupElapsed = 0;
     this._slowWindows = 0;
 
@@ -146,7 +146,7 @@ export class PortfolioStage {
         uAspect: { value: this.width / this.height },
         uBlue: { value: blueVec },
         uWhite: { value: whiteVec },
-        uGrain: { value: this.profile.isMobile ? 0.014 : 0.018 },
+        uGrain: { value: this.profile.isMobile ? 0.022 : 0.018 },
         uHighQuality: { value: this.qualityTier === 0 ? 1.0 : 0.0 },
       },
       vertexShader: BACKGROUND_FLOOD_VERT,
@@ -273,7 +273,7 @@ export class PortfolioStage {
     this.trailMat = new THREE.ShaderMaterial({
       uniforms: {
         uPixelRatio: { value: this.pixelRatio },
-        uPointSize: { value: this.profile.isMobile ? 16 : 19 },
+        uPointSize: { value: this.profile.isMobile ? 17 : 19 },
         uPointColor: { value: pointVec },
         uGlobalAlpha: { value: 1.0 },
       },
@@ -345,7 +345,7 @@ export class PortfolioStage {
         uPixelRatio: { value: this.pixelRatio },
         uWordScale: { value: this.wordScale },
         uSculptScale: { value: this.sculptScale },
-        uPointBase: { value: this.profile.isMobile ? 5.6 : 6.1 },
+        uPointBase: { value: this.profile.isMobile ? (this.pixelRatio >= 1.5 ? 4.4 : 5.6) : 6.1 },
         uFlood: { value: 0 },
         uDotLocal: { value: new THREE.Vector2(0, 0) },
         uImpactFlash: { value: 0 },
@@ -383,13 +383,33 @@ export class PortfolioStage {
   }
 
   _applyQualityTier() {
-    if (this.qualityTier === 0) {
+    if (this.profile.isMobile) {
+      // Mobile: NEVER lower pixelRatio first! Keep min(devicePixelRatio, 2) sharp;
+      // reduce particle counts ONLY if sustained FPS stays < 45.
+      this.pixelRatio = Math.min(window.devicePixelRatio || 1, 2.0);
+      if (this.qualityTier === 0) {
+        this.bgMat.uniforms.uHighQuality.value = 1.0;
+        this.dustGeo.setDrawRange(0, this.dustMaxCount);
+        if (this.wordPoints) this.wordPoints.geometry.setDrawRange(0, this.wordMaxCount);
+        if (this.swarm) this.swarm.setActiveRatio(1.0);
+      } else if (this.qualityTier === 1) {
+        this.bgMat.uniforms.uHighQuality.value = 1.0;
+        this.dustGeo.setDrawRange(0, Math.floor(this.dustMaxCount * 0.65));
+        if (this.wordPoints) this.wordPoints.geometry.setDrawRange(0, Math.floor(this.wordMaxCount * 0.78));
+        if (this.swarm) this.swarm.setActiveRatio(0.75);
+      } else {
+        this.bgMat.uniforms.uHighQuality.value = 0.0;
+        this.dustGeo.setDrawRange(0, Math.floor(this.dustMaxCount * 0.40));
+        if (this.wordPoints) this.wordPoints.geometry.setDrawRange(0, Math.floor(this.wordMaxCount * 0.58));
+        if (this.swarm) this.swarm.setActiveRatio(0.55);
+      }
+    } else if (this.qualityTier === 0) {
       this.pixelRatio = Math.min(window.devicePixelRatio || 1, this.profile.dprCap);
       this.bgMat.uniforms.uHighQuality.value = 1.0;
       this.dustGeo.setDrawRange(0, this.dustMaxCount);
       if (this.wordPoints) this.wordPoints.geometry.setDrawRange(0, this.wordMaxCount);
     } else if (this.qualityTier === 1) {
-      this.pixelRatio = Math.min(window.devicePixelRatio || 1, this.profile.isMobile ? 1.15 : 1.0);
+      this.pixelRatio = Math.min(window.devicePixelRatio || 1, 1.0);
       this.bgMat.uniforms.uHighQuality.value = 0.0;
       this.dustGeo.setDrawRange(0, Math.floor(this.dustMaxCount * 0.6));
       if (this.wordPoints) this.wordPoints.geometry.setDrawRange(0, this.wordMaxCount);
@@ -404,13 +424,18 @@ export class PortfolioStage {
     this.renderer.setSize(this.width, this.height, false);
     this.renderer.getDrawingBufferSize(this._drawingBuf);
     this.bgMat.uniforms.uResolution.value.copy(this._drawingBuf);
+    this.bgMat.uniforms.uGrain.value = this.profile.isMobile ? 0.022 : 0.018;
     this.dustMat.uniforms.uPixelRatio.value = this.pixelRatio;
     this.trailMat.uniforms.uPixelRatio.value = this.pixelRatio;
-    if (this.wordMat) this.wordMat.uniforms.uPixelRatio.value = this.pixelRatio;
+    if (this.wordMat) {
+      this.wordMat.uniforms.uPixelRatio.value = this.pixelRatio;
+      this.wordMat.uniforms.uPointBase.value = this.profile.isMobile ? (this.pixelRatio >= 1.5 ? 4.4 : 5.6) : 6.1;
+    }
     if (this.swarm) {
       this.swarm.setCenter(getSceneCoords(this.profile.isMobile).s5x, getSceneCoords(this.profile.isMobile).s5y);
       this.swarm.setPixelRatio(this.pixelRatio);
-      this.swarm.talabScale = this.profile.isMobile ? 3.6 : 5.0;
+      this.swarm.setRefZ(this.profile.isMobile ? 14.2 : 11.2);
+      this.swarm.talabScale = this.s5ConstellationScale;
     }
   }
 
@@ -419,13 +444,16 @@ export class PortfolioStage {
 
     const vH = 2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5)) * 6.4;
     const vW = vH * (this.width / this.height);
+    const vH5 = 2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5)) * (this.profile.isMobile ? 14.2 : 11.2);
+    const vW5 = vH5 * (this.width / this.height);
 
-    const targetFrac = this.profile.isMobile ? 0.74 : Math.min(0.45, 5.0 / vW);
-    this.wordScale = Math.min(vW * targetFrac, this.profile.isMobile ? 3.2 : 4.3);
-    this.s5ConstellationScale = this.profile.isMobile ? 3.6 : 5.0;
+    const targetFrac = this.profile.isMobile ? 0.89 : Math.min(0.45, 5.0 / vW);
+    this.wordScale = this.profile.isMobile ? Math.min(vW * 0.89, 3.6) : Math.min(vW * targetFrac, 4.3);
+    this.s5ConstellationScale = this.profile.isMobile ? Math.min(vW5 * 0.84, 5.2) : 5.0;
     this.sculptScale = this.profile.isMobile
-      ? Math.min(vW * 0.30, 1.02)
+      ? Math.min(vW * 0.36, 1.24)
       : Math.min(vH * 0.27, 1.48);
+    if (this.swarm) this.swarm.talabScale = this.s5ConstellationScale;
 
     const yOffset = this.profile.isMobile ? 0.04 : -0.14;
     this.wordGroupPos.set(0, yOffset, 0);
@@ -533,7 +561,7 @@ export class PortfolioStage {
       this._fpsElapsed = 0;
 
       if (this._warmupElapsed > 2.2 && this.qualityTier < 2) {
-        if (this.fps < 44) {
+        if (this.fps < (this.profile.isMobile ? 45 : 44)) {
           this._slowWindows++;
           if (this._slowWindows >= 2) {
             this.qualityTier++;
