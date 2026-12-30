@@ -183,7 +183,8 @@ export class TitleExperience {
       btn.setAttribute('aria-label', `${proj.question} — ${proj.titleFa} (${proj.titleEn})`);
       btn.setAttribute('aria-expanded', 'false');
       btn.setAttribute('aria-controls', 'project-panel');
-      btn.innerHTML = `<span class="s5-q-wrap"><span class="s5-q-text">${proj.question}</span><span class="s5-q-mech" aria-hidden="true"></span></span>`;
+      const idxStr = String(this.projects.indexOf(proj) + 1).padStart(2, '0');
+      btn.innerHTML = `<span class="s5-q-wrap"><span class="s5-q-meta" aria-hidden="true"><span class="s5-q-num">${idxStr}</span><span class="s5-q-proj">${proj.titleFa}</span></span><span class="s5-q-text">${proj.question}</span><span class="s5-q-mech" aria-hidden="true"></span></span>`;
 
       // Distinguish tap from vertical swipe so scrolling never opens a project accidentally
       let tapStart = null;
@@ -209,6 +210,12 @@ export class TitleExperience {
         mechEl: btn.querySelector('.s5-q-mech'),
         screenX: 0,
         screenY: 0,
+        _cachedW: 0,
+        _cachedH: 0,
+        _lastTransform: '',
+        _lastLineD: '',
+        _lastLineOp: '',
+        _lastFocus: false,
         worldPos: new this.stage.pointWorld.constructor(
           WORLD.s5CenterX + proj.depth.x,
           WORLD.s5CenterY + proj.depth.y,
@@ -321,13 +328,24 @@ export class TitleExperience {
       });
     }
 
-    // Interactive mobile Bottom Sheet expand/collapse handle (tap or vertical drag!)
+    // Interactive mobile Bottom Sheet expand/collapse handle — PURE GPU translate3d (ZERO layout thrash!)
     if (this.dom.panelExpand) {
       let sheetStartY = null;
       let sheetDragged = false;
       const setExpanded = (expanded) => {
+        this.s5SheetExpanded = expanded;
         this.dom.projectPanel.classList.toggle('is-expanded', expanded);
         this.dom.panelExpand.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+        if (this._isPortraitMobile() && this.s5State.activePanelId) {
+          if (this.panelTween) this.panelTween.kill();
+          this.panelTween = this.gsap.to(this.dom.projectPanel, {
+            yPercent: expanded ? 0 : 42,
+            y: 0,
+            duration: this.profile.reducedMotion ? 0.14 : 0.34,
+            ease: 'power3.out',
+          });
+          this._cachedPanelTop = Math.round(window.innerHeight * (expanded ? 0.16 : 0.51));
+        }
       };
       this.dom.panelExpand.addEventListener('pointerdown', (e) => {
         sheetStartY = e.clientY;
@@ -342,22 +360,25 @@ export class TitleExperience {
         if (Math.abs(dy) > 28) {
           sheetDragged = true;
           if (dy < -28) setExpanded(true);
-          else if (this.dom.projectPanel.classList.contains('is-expanded')) setExpanded(false);
+          else if (this.s5SheetExpanded) setExpanded(false);
           else if (dy > 76) this.closeProjectPanel();
         }
       });
       this.dom.panelExpand.addEventListener('click', (e) => {
         e.stopPropagation();
         if (sheetDragged) { sheetDragged = false; return; }
-        setExpanded(!this.dom.projectPanel.classList.contains('is-expanded'));
+        setExpanded(!this.s5SheetExpanded);
       });
     }
 
-    this.dom.panelClose.addEventListener('click', () => {
+    this.dom.panelClose.addEventListener('click', (e) => {
       const prevId = this.s5State.activePanelId;
       this.closeProjectPanel();
-      const hit = this.questionButtons.find((b) => b.project.id === prevId);
-      if (hit) hit.el.focus();
+      // Return focus strictly on keyboard activation (e.detail === 0) so touch taps never leave a stray focus box!
+      if (e.detail === 0) {
+        const hit = this.questionButtons.find((b) => b.project.id === prevId);
+        if (hit) hit.el.focus();
+      }
     });
 
     window.addEventListener('pointerdown', (e) => {
@@ -426,14 +447,34 @@ export class TitleExperience {
     return this.profile.isMobile && !(window.innerWidth > window.innerHeight && window.innerHeight <= 490);
   }
 
+  // Pure-math cubic Bezier evaluator for the mobile vertical constellation spine (0 DOM/SVG reads!)
+  _sampleSpineCurve(t, out) {
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    const spineX = W - 34;
+    const ys = this._spineYs || (this._spineYs = this.projects.map((pr) => H * pr.mobilePos.y));
+    const xs = this._spineXs || (this._spineXs = [spineX - 3, spineX + 3, spineX - 3, spineX + 3]);
+    const scaled = Math.max(0, Math.min(2.9999, t * 3));
+    const seg = Math.floor(scaled);
+    const u = scaled - seg;
+    const inv = 1 - u;
+    const x0 = xs[seg], y0 = ys[seg];
+    const x3 = xs[seg + 1], y3 = ys[seg + 1];
+    const midY = (y0 + y3) * 0.5;
+    // Cubic Bezier with vertical tangents matching #s5-spine-bg path verbatim
+    out.x = inv * inv * inv * x0 + 3 * inv * inv * u * x0 + 3 * inv * u * u * x3 + u * u * u * x3;
+    out.y = inv * inv * inv * y0 + 3 * inv * inv * u * midY + 3 * inv * u * u * midY + u * u * u * y3;
+    return out;
+  }
+
   _getS5RestPos(out) {
     const c = getSceneCoords(this.profile.isMobile);
     if ((this.s5State.finalePhase === 'connect' || this.s5State.finalePhase === 'form' || this.s5State.finalePhase === 'hold') && !this.s5State.activePanelId) {
       return this.stage.getS5ConstellationDotPos(out);
     }
-    if (this._isPortraitMobile() && this.dom.s5SpineBg && this._spineLen) {
+    if (this._isPortraitMobile()) {
       const s5ScrollT = Math.max(0, Math.min(1, (this.stage.state.scrollDrift - 0.63) / 0.20));
-      const pt = this.dom.s5SpineBg.getPointAtLength(s5ScrollT * this._spineLen);
+      const pt = this._sampleSpineCurve(s5ScrollT, this._spinePtTmp || (this._spinePtTmp = { x: 0, y: 0 }));
       return this.stage.screenToWorld(pt.x, pt.y, 0.25, out);
     }
     out.x = c.s5x;
@@ -524,9 +565,9 @@ export class TitleExperience {
         if (this.s5State.finalePhase === 'connect' || this.s5State.finalePhase === 'form' || this.s5State.finalePhase === 'hold') {
           span.textContent = 'هر چهار سوال به نام «طالب» رسید.';
         } else if (this.s5State.finaleDone) {
-          span.textContent = 'هر چهار سوال دیده شد — هرکدوم رو می‌تونی دوباره باز کنی';
+          span.textContent = this.profile.isMobile ? 'همه دیده شد — دوباره بزن' : 'هر چهار سوال دیده شد — هرکدوم رو می‌تونی دوباره باز کنی';
         } else {
-          span.textContent = 'نقطه طلایی رو روی یکی از سوال‌ها بکش — یا کلیک و Enter بزن';
+          span.textContent = this.profile.isMobile ? 'روی هر پروژه بزن یا نقطه رو بکش' : 'نقطه طلایی رو روی یکی از سوال‌ها بکش — یا کلیک و Enter بزن';
         }
       }
     }
@@ -720,6 +761,7 @@ export class TitleExperience {
     // Fill confirmed project facts ONLY (zero invented fields)
     this.dom.panelTitleFa.textContent = proj.titleFa;
     this.dom.panelTitleEn.textContent = proj.titleEn;
+    if (this.dom.panelQuestion) this.dom.panelQuestion.textContent = proj.question;
     this.dom.panelDesc.textContent = proj.description;
 
     const meta = this.dom.panelMeta;
@@ -805,21 +847,41 @@ export class TitleExperience {
       });
     }
 
-    // Grow liquid bubble (desktop side bubble) OR Bottom Sheet (mobile portrait/landscape)
+    // Grow liquid bubble (desktop side bubble) OR Bottom Sheet (GPU-only translate3d on mobile portrait!)
     const useSheet = this._isCompactSheet();
+    const usePortSheet = this._isPortraitMobile();
     const panel = this.dom.projectPanel;
     const isLeftBubble = !useSheet && proj.depth.bubbleSide === 'left';
     const isRightBubble = !useSheet && proj.depth.bubbleSide === 'right';
     panel.classList.toggle('is-side-left', isLeftBubble);
     panel.classList.toggle('is-side-right', isRightBubble);
+    this.s5SheetExpanded = false;
     panel.classList.remove('is-expanded');
     if (this.dom.panelExpand) this.dom.panelExpand.setAttribute('aria-expanded', 'false');
     panel.classList.add('is-open');
     panel.setAttribute('aria-hidden', 'false');
-    if (useSheet) document.body.classList.add('has-sheet-open');
+    if (useSheet) {
+      document.body.classList.add('has-sheet-open');
+      this._cachedPanelTop = Math.round(window.innerHeight * (usePortSheet ? 0.51 : 0.45));
+    }
 
     if (this.panelTween) this.panelTween.kill();
-    if (useSheet) {
+    if (usePortSheet) {
+      // Fixed 84dvh sheet slid strictly with compositor yPercent (102 -> 42 half peek, 0 full!)
+      if (this.profile.reducedMotion) {
+        this.panelTween = this.gsap.fromTo(
+          panel,
+          { xPercent: 0, yPercent: 46, x: 0, y: 0, scale: 1, opacity: 0, borderRadius: '26px 26px 0 0' },
+          { xPercent: 0, yPercent: 42, x: 0, y: 0, scale: 1, opacity: 1, borderRadius: '26px 26px 0 0', duration: 0.16, ease: 'power2.out' }
+        );
+      } else {
+        this.panelTween = this.gsap.fromTo(
+          panel,
+          { xPercent: 0, yPercent: 102, x: 0, y: 0, scale: 1, opacity: 0.94, borderRadius: '26px 26px 0 0' },
+          { xPercent: 0, yPercent: 42, x: 0, y: 0, scale: 1, opacity: 1, borderRadius: '26px 26px 0 0', duration: 0.34, ease: 'power3.out' }
+        );
+      }
+    } else if (useSheet) {
       if (this.profile.reducedMotion) {
         this.panelTween = this.gsap.fromTo(
           panel,
@@ -830,7 +892,7 @@ export class TitleExperience {
         this.panelTween = this.gsap.fromTo(
           panel,
           { xPercent: 0, yPercent: 0, x: 0, y: '100%', scale: 1, opacity: 0.92, borderRadius: '26px 26px 0 0' },
-          { xPercent: 0, yPercent: 0, x: 0, y: 0, scale: 1, opacity: 1, borderRadius: '26px 26px 0 0', duration: 0.36, ease: 'power3.out' }
+          { xPercent: 0, yPercent: 0, x: 0, y: 0, scale: 1, opacity: 1, borderRadius: '26px 26px 0 0', duration: 0.34, ease: 'power3.out' }
         );
       }
     } else {
@@ -859,6 +921,8 @@ export class TitleExperience {
     const prevId = this.s5State.activePanelId;
     this.s5State.activePanelId = null;
     this.mechanisms.stop();
+    const prevBtn = this.questionButtons.find((item) => item.project.id === prevId);
+    if (prevBtn && prevBtn.mechEl) prevBtn.mechEl.innerHTML = '';
 
     const panel = this.dom.projectPanel;
     const isLeftBubble = panel.classList.contains('is-side-left');
@@ -896,13 +960,21 @@ export class TitleExperience {
       onUpdate: () => this._applyS5CameraLean(),
     });
 
-    // Reverse liquid bubble collapse (or slide Bottom Sheet down on mobile)
+    // Reverse liquid bubble collapse (or slide Bottom Sheet down with pure GPU yPercent on portrait mobile)
     const useSheet = this._isCompactSheet();
-    if (useSheet) {
+    const usePortSheet = this._isPortraitMobile();
+    this.s5SheetExpanded = false;
+    if (usePortSheet) {
+      this.panelTween = this.gsap.to(panel, {
+        yPercent: 102, y: 0, opacity: 0,
+        duration: this.profile.reducedMotion ? 0.14 : 0.24, ease: 'power3.in',
+        onComplete: () => panel.classList.remove('is-open', 'is-expanded', 'is-side-left', 'is-side-right'),
+      });
+    } else if (useSheet) {
       this.panelTween = this.gsap.to(panel, {
         y: '100%', opacity: 0,
         duration: this.profile.reducedMotion ? 0.14 : 0.26, ease: 'power3.in',
-        onComplete: () => panel.classList.remove('is-open', 'is-side-left', 'is-side-right'),
+        onComplete: () => panel.classList.remove('is-open', 'is-expanded', 'is-side-left', 'is-side-right'),
       });
     } else if (this.profile.reducedMotion) {
       this.panelTween = this.gsap.to(panel, {
@@ -1873,20 +1945,15 @@ export class TitleExperience {
       this.stage.pointWorld.set(this.s5DotOverride.x, this.s5DotOverride.y, this.s5DotOverride.z);
     }
 
-    // Update intelligent particle swarm project context (detect generous approach aura for FarBoo & Personal Agent)
+    // Update intelligent particle swarm project context using CACHED bounds (ZERO per-frame reflow!)
     if (this.stage.swarm && !this.stage.scene5Paused && s.s5Opacity > 0.2 && s.s5Collapse < 0.72) {
       let nearId = null;
       if (this.s5PtrScreen.active && fp === 'idle') {
         const pad = isMob ? 48 : 68;
         for (const q of this.questionButtons) {
-          const r = q.el.getBoundingClientRect();
-          if (r.width === 0) continue;
-          if (
-            this.s5PtrScreen.x >= r.left - pad &&
-            this.s5PtrScreen.x <= r.right + pad &&
-            this.s5PtrScreen.y >= r.top - pad &&
-            this.s5PtrScreen.y <= r.bottom + pad
-          ) {
+          const hw = (q._cachedW || 240) * 0.5 + pad;
+          const hh = (q._cachedH || 64) * 0.5 + pad;
+          if (Math.abs(this.s5PtrScreen.x - q.screenX) <= hw && Math.abs(this.s5PtrScreen.y - q.screenY) <= hh) {
             nearId = q.project.id;
             break;
           }
@@ -1931,42 +1998,68 @@ export class TitleExperience {
     const s5ScrollT = Math.max(0, Math.min(1, (s.scrollDrift - 0.63) / 0.20));
     const focusNodeIdx = Math.min(3, Math.round(s5ScrollT * 3));
 
-    // Mobile portrait compact vertical constellation: ONE continuous luminous light path
-    // down the RTL right edge (20px safe margin). Gold dot glides node-to-node on scroll!
+    // Mobile portrait compact vertical constellation: pure JS Bezier sampling + zero SVG blur filters!
     if (isPortMob && !activeId && !inConstellationSpread && this.dom.s5SpineBg && this.dom.s5SpineProgress) {
-      const spineX = window.innerWidth - 34;
-      const ys = this.projects.map((pr) => window.innerHeight * pr.mobilePos.y);
-      const cacheKey = `${window.innerWidth}x${window.innerHeight}`;
+      const W = window.innerWidth;
+      const H = window.innerHeight;
+      const spineX = W - 34;
+      const cacheKey = `${W}x${H}`;
       if (this._spineCacheKey !== cacheKey) {
         this._spineCacheKey = cacheKey;
-        const p0x = spineX - 3, p1x = spineX + 3, p2x = spineX - 3, p3x = spineX + 3;
+        this._spineXs = [spineX - 3, spineX + 3, spineX - 3, spineX + 3];
+        this._spineYs = this.projects.map((pr) => H * pr.mobilePos.y);
+        const xs = this._spineXs, ys = this._spineYs;
         const dPath = [
-          `M ${p0x} ${ys[0].toFixed(1)}`,
-          `C ${p0x} ${((ys[0] + ys[1]) * 0.5).toFixed(1)} ${p1x} ${((ys[0] + ys[1]) * 0.5).toFixed(1)} ${p1x} ${ys[1].toFixed(1)}`,
-          `C ${p1x} ${((ys[1] + ys[2]) * 0.5).toFixed(1)} ${p2x} ${((ys[1] + ys[2]) * 0.5).toFixed(1)} ${p2x} ${ys[2].toFixed(1)}`,
-          `C ${p2x} ${((ys[2] + ys[3]) * 0.5).toFixed(1)} ${p3x} ${((ys[2] + ys[3]) * 0.5).toFixed(1)} ${p3x} ${ys[3].toFixed(1)}`,
+          `M ${xs[0]} ${ys[0].toFixed(1)}`,
+          `C ${xs[0]} ${((ys[0] + ys[1]) * 0.5).toFixed(1)} ${xs[1]} ${((ys[0] + ys[1]) * 0.5).toFixed(1)} ${xs[1]} ${ys[1].toFixed(1)}`,
+          `C ${xs[1]} ${((ys[1] + ys[2]) * 0.5).toFixed(1)} ${xs[2]} ${((ys[1] + ys[2]) * 0.5).toFixed(1)} ${xs[2]} ${ys[2].toFixed(1)}`,
+          `C ${xs[2]} ${((ys[2] + ys[3]) * 0.5).toFixed(1)} ${xs[3]} ${((ys[2] + ys[3]) * 0.5).toFixed(1)} ${xs[3]} ${ys[3].toFixed(1)}`,
         ].join(' ');
         this.dom.s5SpineBg.setAttribute('d', dPath);
+        if (this.dom.s5SpineGlow) this.dom.s5SpineGlow.setAttribute('d', dPath);
         this.dom.s5SpineProgress.setAttribute('d', dPath);
         this._spineLen = Math.max(10, this.dom.s5SpineBg.getTotalLength());
-        this.dom.s5SpineProgress.setAttribute('stroke-dasharray', `${this._spineLen.toFixed(1)} ${this._spineLen.toFixed(1)}`);
+        const dashStr = `${this._spineLen.toFixed(1)} ${this._spineLen.toFixed(1)}`;
+        this.dom.s5SpineProgress.setAttribute('stroke-dasharray', dashStr);
+        if (this.dom.s5SpineGlow) this.dom.s5SpineGlow.setAttribute('stroke-dasharray', dashStr);
+        this._lastSpineOffset = -1;
+        this._lastFocusIdx = -1;
+        this._lastOpenedSig = -1;
+        for (const q of this.questionButtons) { q._cachedW = W - 88; q._cachedH = 72; }
+        for (let n = 0; n < (this.dom.s5SpineNodes || []).length; n++) {
+          this.dom.s5SpineNodes[n].setAttribute('cx', xs[n].toFixed(1));
+          this.dom.s5SpineNodes[n].setAttribute('cy', ys[n].toFixed(1));
+        }
       }
-      const len = this._spineLen || 300;
-      this.dom.s5SpineProgress.setAttribute('stroke-dashoffset', `${((1 - s5ScrollT) * len).toFixed(1)}`);
 
-      const nodeXs = [spineX - 3, spineX + 3, spineX - 3, spineX + 3];
-      for (let n = 0; n < (this.dom.s5SpineNodes || []).length; n++) {
-        const cEl = this.dom.s5SpineNodes[n];
-        const proj = this.projects[n];
-        cEl.setAttribute('cx', nodeXs[n].toFixed(1));
-        cEl.setAttribute('cy', ys[n].toFixed(1));
-        cEl.setAttribute('r', n === focusNodeIdx ? '6.5' : '4.8');
-        cEl.classList.toggle('is-explored', Boolean(proj && this.s5State.openedIds.has(proj.id)));
-        cEl.classList.toggle('is-scroll-focus', n === focusNodeIdx);
+      const len = this._spineLen || 300;
+      const offsetVal = Math.round((1 - s5ScrollT) * len * 2) / 2;
+      if (offsetVal !== this._lastSpineOffset) {
+        this._lastSpineOffset = offsetVal;
+        const offStr = offsetVal.toFixed(1);
+        this.dom.s5SpineProgress.setAttribute('stroke-dashoffset', offStr);
+        if (this.dom.s5SpineGlow) this.dom.s5SpineGlow.setAttribute('stroke-dashoffset', offStr);
+      }
+
+      const openedSig = this.s5State.openedIds.size;
+      if (focusNodeIdx !== this._lastFocusIdx || openedSig !== this._lastOpenedSig) {
+        this._lastFocusIdx = focusNodeIdx;
+        this._lastOpenedSig = openedSig;
+        for (let n = 0; n < (this.dom.s5SpineNodes || []).length; n++) {
+          const cEl = this.dom.s5SpineNodes[n];
+          const proj = this.projects[n];
+          cEl.setAttribute('r', n === focusNodeIdx ? '5.6' : '4.2');
+          cEl.classList.toggle('is-explored', Boolean(proj && this.s5State.openedIds.has(proj.id)));
+          cEl.classList.toggle('is-scroll-focus', n === focusNodeIdx);
+        }
+        if (this.dom.s5SpineHalo && this._spineXs && this._spineYs) {
+          this.dom.s5SpineHalo.setAttribute('cx', this._spineXs[focusNodeIdx].toFixed(1));
+          this.dom.s5SpineHalo.setAttribute('cy', this._spineYs[focusNodeIdx].toFixed(1));
+        }
       }
 
       if (!this.s5Dragging && !this.s5DotOverride.active && collapse < 0.05) {
-        const pt = this.dom.s5SpineBg.getPointAtLength(s5ScrollT * len);
+        const pt = this._sampleSpineCurve(s5ScrollT, this._spinePtTmp || (this._spinePtTmp = { x: 0, y: 0 }));
         this.stage.screenToWorld(pt.x, pt.y, 0.25, this._s5WorldTmp);
         this.stage.pointWorld.copy(this._s5WorldTmp);
         this.stage.worldToScreen(this.stage.pointWorld, this._s5DotPx);
@@ -2000,12 +2093,12 @@ export class TitleExperience {
         sy = window.innerHeight * finaleYs[i];
         depthScale = 0.94;
       } else if (isMob) {
-        const floatY = this.profile.reducedMotion ? 0 : Math.sin(s.time * 0.9 + i * 1.45) * 3;
+        const floatY = (this.profile.reducedMotion || isPortMob) ? 0 : Math.sin(s.time * 0.9 + i * 1.45) * 3;
         const spineX = window.innerWidth - 34;
-        const qw = q.el.offsetWidth || (window.innerWidth - 88);
+        const qw = q._cachedW || (window.innerWidth - 88);
         sx = (spineX - 18) - qw * 0.5;
         sy = window.innerHeight * proj.mobilePos.y + floatY;
-        depthScale = i === focusNodeIdx ? 1.03 : 0.98;
+        depthScale = i === focusNodeIdx ? 1.02 : 0.98;
       } else {
         const floatY = this.profile.reducedMotion ? 0 : Math.sin(s.time * 0.85 + i * 1.6) * 0.14;
         const spreadX = inConstellationSpread ? (proj.depth.x >= 0 ? 1.05 : -1.05) : 0;
@@ -2021,7 +2114,11 @@ export class TitleExperience {
         depthScale = (1.0 + proj.depth.z * 0.085) * (inConstellationSpread ? 0.88 : 1.0);
       }
 
-      q.el.classList.toggle('is-scroll-focus', isPortMob && !activeId && !inConstellationSpread && i === focusNodeIdx);
+      const nextFocus = isPortMob && !activeId && !inConstellationSpread && i === focusNodeIdx;
+      if (q._lastFocus !== nextFocus) {
+        q._lastFocus = nextFocus;
+        q.el.classList.toggle('is-scroll-focus', nextFocus);
+      }
 
       if (collapse > 0.01) {
         sx = lerp(sx, dotPx.x, collapse * 0.85);
@@ -2032,7 +2129,11 @@ export class TitleExperience {
       const recededScale = (activeId && !isMe) ? 0.84 : 1.0;
       q.screenX = sx;
       q.screenY = sy;
-      q.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%) scale(${(depthScale * recededScale).toFixed(3)})`;
+      const tfStr = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%) scale(${(depthScale * recededScale).toFixed(3)})`;
+      if (q._lastTransform !== tfStr) {
+        q._lastTransform = tfStr;
+        q.el.style.transform = tfStr;
+      }
 
       // Update live SVG path — straight lines on desktop; outer-corridor L-routes on mobile finale (ZERO text crossing!)
       const lineObj = this.s5LinesEl[i];
@@ -2109,18 +2210,19 @@ export class TitleExperience {
       }
     }
 
-    // Bridge line connecting the active living mechanism directly into its liquid side bubble / bottom sheet
+    // Bridge line using CACHED sheet top (ZERO per-frame getBoundingClientRect!)
     if (this.s5PanelBridge) {
       if (activeId) {
         const aq = this.questionButtons.find((item) => item.project.id === activeId);
         if (aq) {
-          const panelRect = this.dom.projectPanel.getBoundingClientRect();
           if (this._isCompactSheet()) {
+            const pTop = this._cachedPanelTop || Math.round(window.innerHeight * 0.51);
             this.s5PanelBridge.setAttribute('x1', aq.screenX.toFixed(1));
             this.s5PanelBridge.setAttribute('y1', (aq.screenY + 52).toFixed(1));
             this.s5PanelBridge.setAttribute('x2', (window.innerWidth * 0.5).toFixed(1));
-            this.s5PanelBridge.setAttribute('y2', Math.max(aq.screenY + 60, panelRect.top).toFixed(1));
+            this.s5PanelBridge.setAttribute('y2', Math.max(aq.screenY + 60, pTop).toFixed(1));
           } else {
+            const panelRect = this.dom.projectPanel.getBoundingClientRect();
             const isLeft = aq.project.depth.bubbleSide === 'left';
             const mechEdgeX = aq.screenX + (isLeft ? -128 : 128);
             const panelEdgeX = isLeft ? panelRect.right : panelRect.left;

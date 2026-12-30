@@ -51,12 +51,13 @@ export class IntelligentSwarm {
     this.profile = profile;
     this.pixelRatio = pixelRatio;
 
-    // Full rich density by default on mobile AND desktop; particle count scales down
-    // via setActiveRatio() ONLY if sustained FPS drops below 45!
-    this.count = profile.isMobile ? 420 : profile.isLowPower ? 420 : 520;
-    this.trailEchoes = profile.isMobile ? 5 : 6;
-    this.trailStride = profile.isMobile ? 220 : 280; // Leading curious particles leave soft comet trails
+    // Sleek, crisp density tuned for locked 60fps on real phones while keeping desktop untouched!
+    // Particle count reduces ONLY via setActiveRatio() if sustained FPS drops below 45.
+    this.count = profile.isMobile ? 240 : profile.isLowPower ? 420 : 520;
+    this.trailEchoes = profile.isMobile ? 3 : 6;
+    this.trailStride = profile.isMobile ? 96 : 280; // Leading curious particles leave crisp comet trails
     this.activeRatio = 1.0;
+    this._trailDirty = true;
 
     const s5c = getSceneCoords(profile.isMobile);
     this.cx = s5c.s5x;
@@ -373,7 +374,8 @@ export class IntelligentSwarm {
     this.farbooAnchor.x += dx; this.farbooAnchor.y += dy;
     this.agentAnchor.x += dx; this.agentAnchor.y += dy;
     for (let k = 0; k < 4; k++) { this.fourAnchors[k].x += dx; this.fourAnchors[k].y += dy; }
-    for (let i = 0; i < this.count; i++) { this.pos[i * 3] += dx; this.pos[i * 3 + 1] += dy; }
+    const activeCount = Math.max(40, Math.floor(this.count * this.activeRatio));
+    for (let i = 0; i < activeCount; i++) { this.pos[i * 3] += dx; this.pos[i * 3 + 1] += dy; }
   }
 
   setPixelRatio(dpr) {
@@ -397,8 +399,10 @@ export class IntelligentSwarm {
   setActiveRatio(ratio) {
     const r = clamp01(ratio);
     this.activeRatio = r;
-    this.geo.setDrawRange(0, Math.max(40, Math.floor(this.count * r)));
-    this.trailGeo.setDrawRange(0, Math.max(40, Math.floor(this.trailTotal * r)));
+    const activeN = Math.max(40, Math.floor(this.count * r));
+    this.geo.setDrawRange(0, activeN);
+    const activeTrail = Math.max(30, Math.floor(this.trailStride * r));
+    this.trailGeo.setDrawRange(0, activeTrail * this.trailEchoes);
   }
 
   /**
@@ -411,7 +415,8 @@ export class IntelligentSwarm {
       this.talabDotNorm.y = dotNormalized.y;
     }
     this.talabScale = this.talabScale || (this.profile.isMobile ? 4.4 : 5.0);
-    for (let i = 0; i < this.count; i++) {
+    const activeCount = Math.max(40, Math.floor(this.count * this.activeRatio));
+    for (let i = 0; i < activeCount; i++) {
       const si = Math.floor((i / this.count) * srcCount) * 3;
       this.talabTarget[i * 3] = positions[si];
       this.talabTarget[i * 3 + 1] = positions[si + 1];
@@ -442,7 +447,8 @@ export class IntelligentSwarm {
   triggerBurst() {
     this.triggerRipple(this.cx, this.cy);
     const reduced = this.profile.reducedMotion;
-    for (let i = 0; i < this.count; i++) {
+    const activeCount = Math.max(40, Math.floor(this.count * this.activeRatio));
+    for (let i = 0; i < activeCount; i++) {
       const i3 = i * 3;
       const dx = this.pos[i3] - this.cx;
       const dy = this.pos[i3 + 1] - this.cy;
@@ -487,7 +493,8 @@ export class IntelligentSwarm {
       }
     }
 
-    for (let i = 0; i < this.count; i++) {
+    const activeCount = Math.max(40, Math.floor(this.count * this.activeRatio));
+    for (let i = 0; i < activeCount; i++) {
       const i3 = i * 3;
       if (this.finaleDone) {
         const a = this.fourAnchors[i % 4];
@@ -578,7 +585,9 @@ export class IntelligentSwarm {
 
     const clampedDt = Math.min(dt, 0.033);
     const reduced = this.profile.reducedMotion;
-    const effectiveOpacity = opacity * (1 - collapse * 0.95);
+    // Soften idle overview swarm slightly on mobile so Persian typography stays ultra-crisp
+    const idleContrast = (this.profile.isMobile && this.finalePhase === 'idle' && !this.activeProject) ? 0.62 : 1.0;
+    const effectiveOpacity = opacity * (1 - collapse * 0.95) * idleContrast;
 
     // Smooth pointer tracking & velocity kinematics (no jitter!)
     const ptrFollow = 1 - Math.exp(-clampedDt * (reduced ? 8 : 16));
@@ -693,7 +702,8 @@ export class IntelligentSwarm {
     let sumPredDist = 0;
     let predCount = 0;
 
-    for (let i = 0; i < this.count; i++) {
+    const activeCount = Math.max(40, Math.floor(this.count * this.activeRatio));
+    for (let i = 0; i < activeCount; i++) {
       const i3 = i * 3;
       const px = this.pos[i3];
       const py = this.pos[i3 + 1];
@@ -853,8 +863,8 @@ export class IntelligentSwarm {
         predCount++;
       }
 
-      // 6. Smooth divergence-free curl noise drift (zero jitter; silenced during «طالب» hold!)
-      if (!reduced && fp !== 'form' && fp !== 'hold') {
+      // 6. Smooth divergence-free curl noise drift (zero jitter; silenced when still or during «طالب» hold!)
+      if (!reduced && fp !== 'form' && fp !== 'hold' && this.stillFactor < 0.9) {
         curl2D(px * 0.8, py * 0.8, time, this._curl);
         const curlAmp = (0.65 + this.hesitate * 1.45) * (1 - this.stillFactor * 0.96);
         vx += this._curl.x * curlAmp * clampedDt;
@@ -887,35 +897,40 @@ export class IntelligentSwarm {
       this.speeds[i] = Math.min(1.4, spd * 0.16);
     }
 
-    this._diagAvgCursor = sumCursorDist / this.count;
+    this._diagAvgCursor = sumCursorDist / Math.max(1, activeCount);
     this._diagAvgPred = predCount ? sumPredDist / predCount : 0;
 
-    // Push trailing history buffer at ~30Hz for crisp, silk-smooth comet tails
+    // Push & upload trailing history buffer ONLY when history steps (~30Hz -> saves 50% GPU upload overhead!)
     this._histAccum += clampedDt;
-    if (this._histAccum >= 0.028) {
+    const trailStep = this.profile.isMobile ? 0.036 : 0.028;
+    if (this._histAccum >= trailStep || this._trailDirty) {
       this._histAccum = 0;
+      this._trailDirty = false;
       const headOffset = this._histHead * this.trailStride * 3;
-      for (let i = 0; i < this.trailStride; i++) {
+      const stride = Math.min(this.trailStride, activeCount);
+      for (let i = 0; i < stride; i++) {
         this._history[headOffset + i * 3] = this.pos[i * 3];
         this._history[headOffset + i * 3 + 1] = this.pos[i * 3 + 1];
         this._history[headOffset + i * 3 + 2] = this.pos[i * 3 + 2];
       }
       this._histHead = (this._histHead + 1) % this.trailEchoes;
-    }
 
-    // Write trail buffer oldest -> newest
-    for (let e = 0; e < this.trailEchoes; e++) {
-      const histSlot = (this._histHead + e) % this.trailEchoes;
-      const life = (e + 1) / (this.trailEchoes + 1);
-      const srcBase = histSlot * this.trailStride * 3;
-      const dstBase = e * this.trailStride;
-      for (let i = 0; i < this.trailStride; i++) {
-        const di = (dstBase + i) * 3;
-        this.trailPos[di] = this._history[srcBase + i * 3];
-        this.trailPos[di + 1] = this._history[srcBase + i * 3 + 1];
-        this.trailPos[di + 2] = this._history[srcBase + i * 3 + 2];
-        this.trailLife[dstBase + i] = life * clamp01(this.speeds[i] * 1.45 + this.slowFactor * 0.55);
+      // Write trail buffer oldest -> newest
+      for (let e = 0; e < this.trailEchoes; e++) {
+        const histSlot = (this._histHead + e) % this.trailEchoes;
+        const life = (e + 1) / (this.trailEchoes + 1);
+        const srcBase = histSlot * this.trailStride * 3;
+        const dstBase = e * this.trailStride;
+        for (let i = 0; i < stride; i++) {
+          const di = (dstBase + i) * 3;
+          this.trailPos[di] = this._history[srcBase + i * 3];
+          this.trailPos[di + 1] = this._history[srcBase + i * 3 + 1];
+          this.trailPos[di + 2] = this._history[srcBase + i * 3 + 2];
+          this.trailLife[dstBase + i] = life * clamp01(this.speeds[i] * 1.45 + this.slowFactor * 0.55);
+        }
       }
+      this.trailPosAttr.needsUpdate = true;
+      this.trailLifeAttr.needsUpdate = true;
     }
 
     // Update Personal Agent memory -> prediction ribbon line
@@ -940,11 +955,9 @@ export class IntelligentSwarm {
       this.memMat.uniforms.uOpacity.value = effectiveOpacity * this.agentWeight * (0.48 + clamp01(speed / 3.5) * 0.35) * (1 - this.stillFactor * 0.55);
     }
 
-    // Upload GPU attributes & shader uniforms
+    // Upload active GPU attributes & shader uniforms
     this.posAttr.needsUpdate = true;
     this.speedAttr.needsUpdate = true;
-    this.trailPosAttr.needsUpdate = true;
-    this.trailLifeAttr.needsUpdate = true;
 
     this.mat.uniforms.uTime.value = time;
     this.mat.uniforms.uOpacity.value = effectiveOpacity;

@@ -811,6 +811,15 @@ body.is-scroll-unlocked .scroll-track {
   overflow: visible;
 }
 
+/* Editorial mobile-only node meta caption (hidden on desktop so desktop stays unchanged) */
+.s5-q-meta {
+  display: none;
+}
+
+.panel-question {
+  display: none;
+}
+
 /* Mobile portrait vertical constellation spine (hidden on desktop) */
 .s5-spine {
   display: none;
@@ -1450,16 +1459,20 @@ body.is-scroll-unlocked .scroll-track {
 
   .s5-hint {
     bottom: max(76px, env(safe-area-inset-bottom) + 70px);
-    flex-direction: column;
-    font-size: clamp(0.7rem, 3.1vw, 0.78rem);
-    line-height: 1.48;
-    padding: 8px 14px;
-    gap: 6px;
-    border-radius: 18px;
-    width: calc(100vw - 40px);
-    max-width: 390px;
-    white-space: normal;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    font-size: 12px;
+    line-height: 1.4;
+    padding: 8px 16px;
+    gap: 10px;
+    border-radius: 999px;
+    width: max-content;
+    max-width: calc(100vw - 40px);
+    white-space: nowrap;
     text-align: center;
+    border: 1px solid rgba(245, 247, 255, 0.14);
+    background: rgba(4, 8, 20, 0.72);
   }
 
   .s5-replay-btn {
@@ -1468,7 +1481,7 @@ body.is-scroll-unlocked .scroll-track {
     font-size: 13px;
   }
 
-  /* Compact vertical constellation spine along the right RTL margin (20px safe edge) */
+  /* Compact vertical constellation spine — ZERO CSS filter:drop-shadow() -> locked 60fps! */
   .s5-spine {
     display: block;
     position: fixed;
@@ -1477,7 +1490,7 @@ body.is-scroll-unlocked .scroll-track {
     height: 100%;
     pointer-events: none;
     z-index: 21;
-    transition: opacity 0.34s ease;
+    transition: opacity 0.3s ease;
   }
 
   .s5-layer.has-panel-open .s5-spine,
@@ -1485,15 +1498,20 @@ body.is-scroll-unlocked .scroll-track {
     opacity: 0;
   }
 
-  .s5-spine-progress {
-    filter: drop-shadow(0 0 6px rgba(61, 90, 254, 0.85));
+  .s5-spine-halo {
+    pointer-events: none;
+    animation: s5NodeHaloPulse 2.4s ease-in-out infinite;
+  }
+
+  @keyframes s5NodeHaloPulse {
+    0%, 100% { opacity: 0.48; }
+    50% { opacity: 1; }
   }
 
   .s5-spine-node {
     fill: #000000;
     stroke: rgba(245, 247, 255, 0.56);
     stroke-width: 1.6;
-    transition: fill 0.3s ease, stroke 0.3s ease;
   }
 
   .s5-spine-node.is-explored {
@@ -1505,23 +1523,104 @@ body.is-scroll-unlocked .scroll-track {
   .s5-spine-node.is-scroll-focus {
     stroke: #F5F7FF;
     stroke-width: 2.4;
-    filter: drop-shadow(0 0 8px rgba(61, 90, 254, 0.95));
+  }
+
+  /* Kill expensive per-frame text-shadow animation on mobile! */
+  .s5-question.is-unopened {
+    animation: none !important;
+  }
+
+  .s5-question.is-unopened::before {
+    animation: none !important;
   }
 
   .s5-question {
     width: calc(100vw - 88px);
-    min-height: 54px;
+    min-height: 60px;
     max-width: calc(100vw - 88px);
-    padding: 12px 14px 14px 10px;
-    font-size: clamp(0.95rem, 4.1vw, 1.12rem);
-    line-height: 1.5;
+    padding: 8px 16px 10px 8px;
+    font-size: clamp(0.96rem, 4.1vw, 1.12rem);
+    line-height: 1.46;
     text-align: right;
+    text-shadow: 0 2px 14px rgba(0, 0, 0, 0.92);
+    opacity: 0.72;
+    transition: opacity 0.28s ease;
+  }
+
+  /* Editorial film-title hierarchy: 01..04 index + confirmed project title + right-edge leader tick (RTL flex-start = RIGHT!) */
+  .s5-q-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    width: 100%;
+  }
+
+  .s5-question:not(.is-active-q) .s5-q-mech {
+    display: none;
+  }
+
+  .s5-q-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-family: var(--font-body);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.25;
+    color: rgba(245, 247, 255, 0.64);
+    transition: color 0.28s ease;
+  }
+
+  .s5-q-num {
+    font-family: var(--font-display);
+    font-size: 10.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.06em;
+    color: rgba(152, 174, 255, 0.92);
+  }
+
+  .s5-q-proj {
+    position: relative;
+  }
+
+  .s5-q-meta::before {
+    content: '';
+    display: inline-block;
+    width: 14px;
+    height: 1px;
+    background: rgba(245, 247, 255, 0.34);
+    margin-left: 1px;
+    order: -1;
+  }
+
+  .s5-question.is-explored .s5-q-meta {
+    color: rgba(245, 247, 255, 0.86);
+  }
+
+  .s5-question.is-scroll-focus .s5-q-meta {
+    color: #F5F7FF;
+  }
+
+  .s5-question.is-scroll-focus .s5-q-num {
+    color: #F5F7FF;
+  }
+
+  .s5-question.is-scroll-focus .s5-q-meta::before {
+    background: #3D5AFE;
+    width: 20px;
   }
 
   .s5-question::before {
-    left: 28%;
-    right: 14px;
-    background: linear-gradient(270deg, rgba(61, 90, 254, 0.72) 0%, rgba(245, 247, 255, 0.28) 45%, transparent 100%);
+    left: auto;
+    right: 16px;
+    width: 58%;
+    bottom: 2px;
+    transform-origin: right center;
+    transform: scaleX(0.32);
+    opacity: 0.45;
+    background: linear-gradient(270deg, rgba(61, 90, 254, 0.9) 0%, rgba(245, 247, 255, 0.22) 60%, transparent 100%);
   }
 
   /* On portrait mobile, the right-edge spine node circle IS the explored marker — hide stray centered pip! */
@@ -1530,13 +1629,15 @@ body.is-scroll-unlocked .scroll-track {
   }
 
   .s5-question.is-scroll-focus {
+    opacity: 1;
     color: #FFFFFF;
-    text-shadow: 0 0 24px rgba(61, 90, 254, 0.72), 0 0 8px rgba(245, 247, 255, 0.25);
+    text-shadow: 0 2px 16px rgba(0, 0, 0, 0.95);
   }
 
   .s5-question.is-scroll-focus::before {
-    transform: scaleX(1.04);
-    background: linear-gradient(270deg, #F5F7FF 0%, rgba(61, 90, 254, 0.9) 48%, transparent 100%);
+    opacity: 1;
+    transform: scaleX(1);
+    background: linear-gradient(270deg, #F5F7FF 0%, rgba(61, 90, 254, 0.92) 45%, transparent 100%);
   }
 
   /* Fade out inactive questions cleanly on mobile so zero blurred smears sit behind the swarm */
@@ -1549,12 +1650,22 @@ body.is-scroll-unlocked .scroll-track {
     width: calc(100vw - 40px);
     max-width: calc(100vw - 40px);
     text-align: center;
-    opacity: 0.72 !important;
+    opacity: 0.78 !important;
+  }
+
+  .s5-question.is-constellation-mode .s5-q-wrap {
+    align-items: center;
+  }
+
+  .s5-question.is-constellation-mode .s5-q-meta {
+    display: none;
   }
 
   .s5-question.is-constellation-mode::before {
     left: 22%;
     right: 22%;
+    width: auto;
+    transform: scaleX(1);
     background: linear-gradient(90deg, transparent 0%, rgba(61, 90, 254, 0.55) 50%, transparent 100%);
   }
 
@@ -1563,13 +1674,30 @@ body.is-scroll-unlocked .scroll-track {
     max-width: 350px;
     min-height: 112px;
     text-align: center;
+    opacity: 1;
   }
 
   .s5-question.is-active-q .s5-q-wrap {
+    display: grid;
     justify-items: center;
   }
 
-  /* Mobile Bottom Sheet: default ~50dvh (keeps upper-half mechanism crystal clear!), expandable to full height ~92dvh */
+  .s5-question.is-active-q .s5-q-meta {
+    display: none;
+  }
+
+  /* Subtle question eyebrow inside mobile Bottom Sheet */
+  .panel-question {
+    display: block;
+    font-family: var(--font-display);
+    font-size: 0.86rem;
+    font-weight: 500;
+    color: rgba(245, 247, 255, 0.58);
+    margin: -6px 0 12px;
+    line-height: 1.5;
+  }
+
+  /* Mobile Bottom Sheet: FIXED 84dvh height, animated strictly with compositor GPU transform (yPercent 42 <-> 0)! */
   .project-panel,
   .project-panel.is-side-left,
   .project-panel.is-side-right {
@@ -1579,19 +1707,15 @@ body.is-scroll-unlocked .scroll-track {
     bottom: 0;
     width: 100%;
     max-width: 100%;
-    min-height: 46dvh;
-    max-height: 52dvh;
+    height: 84dvh;
+    max-height: 84dvh;
     overflow-y: auto;
     border-radius: 26px 26px 0 0;
+    border-top: 1px solid rgba(245, 247, 255, 0.34);
     border-bottom: none;
-    padding: 36px 20px max(26px, env(safe-area-inset-bottom) + 18px);
-    transform: translate3d(0, 100%, 0);
-    transition: max-height 0.36s cubic-bezier(0.22, 1, 0.36, 1), min-height 0.36s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .project-panel.is-expanded {
-    min-height: 82dvh;
-    max-height: 85dvh;
+    padding: 36px 20px max(28px, env(safe-area-inset-bottom) + 20px);
+    transform: translate3d(0, 102%, 0);
+    will-change: transform, opacity;
   }
 
   .project-panel::before {
@@ -1951,6 +2075,7 @@ body.no-webgl .fallback-word {
     top: auto;
     bottom: 0;
     width: 100%;
+    height: auto;
     min-height: 0;
     max-height: 82dvh;
     overflow-y: auto;
@@ -1986,7 +2111,8 @@ body.no-webgl .fallback-word {
   .hud-sound[aria-pressed='true'] .sound-bars i,
   .mech-wave i,
   .s5-question.is-unopened,
-  .s5-question.is-unopened::before {
+  .s5-question.is-unopened::before,
+  .s5-spine-halo {
     animation: none !important;
   }
 
